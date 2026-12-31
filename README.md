@@ -4,6 +4,8 @@ This repository provides a C++20/GMP implementation and five-track empirical ben
 
 Full proofs and derivations are documented in [`docs/theory.md`](docs/theory.md); granular tables and statistical diagnostics appear in [`docs/benchmark_report.md`](docs/benchmark_report.md).
 
+The concept, experimental design, and overall direction of this project were conceived and guided by a human author(myself). The implementation, analysis scripts, and written documentation were authored by Gemini 4 Neon/Carbon and Google Antigravity following those instructions.
+
 ---
 
 ## 1. Theoretical Framework & Algorithmic Variants
