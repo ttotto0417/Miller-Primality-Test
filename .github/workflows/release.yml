@@ -1,0 +1,294 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x86_64
+            os: windows-latest
+            shell: msys2 {0}
+            cmake_extra_args: -DPORTABLE_RELEASE=ON
+            archive: miller-primality-bench-windows-x86_64.zip
+          - target: linux-x86_64
+            os: ubuntu-latest
+            shell: bash
+            cmake_extra_args: ""
+            archive: miller-primality-bench-linux-x86_64.tar.gz
+          - target: macos-arm64
+            os: macos-latest
+            shell: bash
+            cmake_extra_args: ""
+            archive: miller-primality-bench-macos-arm64.tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Ubuntu)
+        if: matrix.target == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libgmp-dev patchelf
+
+      - name: Install dependencies (macOS)
+        if: matrix.target == 'macos-arm64'
+        run: |
+          [ "$(uname -m)" = "arm64" ]
+          for pkg in ninja pkg-config gmp; do
+            brew list "$pkg" &>/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install "$pkg"
+          done
+
+      - name: Setup MSYS2 UCRT64 & install dependencies (Windows)
+        if: matrix.target == 'windows-x86_64'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gmp
+
+      - name: Configure, build, and run unit tests
+        shell: ${{ matrix.shell }}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_MARCH_NATIVE=OFF ${{ matrix.cmake_extra_args }}
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Stage Windows portable bundle
+        if: matrix.target == 'windows-x86_64'
+        shell: msys2 {0}
+        run: |
+          STAGE="miller-primality-bench-windows-x86_64"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/scripts"
+
+          cp build/benchmark.exe "$STAGE/benchmark.exe"
+          ldd build/benchmark.exe
+          for dll in $(ldd build/benchmark.exe | awk 'tolower($3) ~ /^\/ucrt64\/bin\/.*\.dll$/ {print $3}'); do
+            cp -Lv "$dll" "$STAGE/"
+          done
+          test -f "$STAGE/libgmp-10.dll"
+
+          cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
+          printf '%s\r\n' '@echo off' 'cd /d "%~dp0"' '.\benchmark.exe --quick' 'pause' > "$STAGE/run_quick.bat"
+
+      - name: Archive & verify Windows bundle in clean PATH
+        if: matrix.target == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          $stage = "miller-primality-bench-windows-x86_64"
+          $zip = "$stage.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path $stage -DestinationPath $zip -Force
+
+          if (Test-Path verify_win) { Remove-Item verify_win -Recurse -Force }
+          Expand-Archive -Path $zip -DestinationPath verify_win -Force
+
+          $origPath = $env:PATH
+          Push-Location "verify_win\$stage"
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            .\benchmark.exe --track=1 --quick
+            if ($LASTEXITCODE -ne 0) {
+              throw "Clean-PATH smoke test failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            $env:PATH = $origPath
+            Pop-Location
+          }
+
+      - name: Package & verify Linux bundle
+        if: matrix.target == 'linux-x86_64'
+        shell: bash
+        run: |
+          STAGE="miller-primality-bench-linux-x86_64"
+          rm -rf "$STAGE" "${STAGE}.tar.gz" verify_linux
+          mkdir -p "$STAGE/scripts"
+
+          cp build/benchmark "$STAGE/benchmark"
+          chmod +x "$STAGE/benchmark"
+
+          GMP_SO=$(ldd build/benchmark | awk '/libgmp\.so\.10/ {print $3}')
+          [ -n "$GMP_SO" ] && [ -f "$GMP_SO" ]
+          cp -Lv "$GMP_SO" "$STAGE/libgmp.so.10"
+
+          GMPXX_SO=$(ldd build/benchmark | awk '/libgmpxx\.so/ {print $3}')
+          if [ -n "$GMPXX_SO" ] && [ -f "$GMPXX_SO" ]; then
+            GMPXX_NAME=$(basename "$GMPXX_SO")
+            cp -Lv "$GMPXX_SO" "$STAGE/$GMPXX_NAME"
+            patchelf --set-rpath '$ORIGIN' "$STAGE/$GMPXX_NAME"
+          fi
+
+          patchelf --set-rpath '$ORIGIN' "$STAGE/benchmark"
+
+          cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
+          printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd "$(dirname "$0")"' './benchmark --quick' > "$STAGE/run_quick.sh"
+          chmod +x "$STAGE/run_quick.sh"
+
+          tar -czf "${STAGE}.tar.gz" "$STAGE"
+
+          mkdir -p verify_linux
+          tar -xzf "${STAGE}.tar.gz" -C verify_linux
+          ldd "verify_linux/$STAGE/benchmark"
+          ldd "verify_linux/$STAGE/benchmark" | grep -F "verify_linux/$STAGE/libgmp.so.10"
+          (cd "verify_linux/$STAGE" && ./benchmark --track=1 --quick)
+
+      - name: Package & verify macOS bundle
+        if: matrix.target == 'macos-arm64'
+        shell: bash
+        run: |
+          STAGE="miller-primality-bench-macos-arm64"
+          rm -rf "$STAGE" "${STAGE}.tar.gz" verify_macos
+          mkdir -p "$STAGE/scripts"
+
+          cp build/benchmark "$STAGE/benchmark"
+          chmod u+w,+x "$STAGE/benchmark"
+
+          GMP_PREFIX="$(brew --prefix gmp)"
+          cp -Lv "$GMP_PREFIX/lib/libgmp.10.dylib" "$STAGE/libgmp.10.dylib"
+          chmod u+w "$STAGE/libgmp.10.dylib"
+          install_name_tool -id "@executable_path/libgmp.10.dylib" "$STAGE/libgmp.10.dylib"
+
+          GMP_OLD=$(otool -L "$STAGE/benchmark" | awk '/libgmp\.10\.dylib/ {print $1}')
+          [ -n "$GMP_OLD" ]
+          install_name_tool -change "$GMP_OLD" "@executable_path/libgmp.10.dylib" "$STAGE/benchmark"
+
+          GMPXX_OLD=$(otool -L "$STAGE/benchmark" | awk '/libgmpxx\.4\.dylib/ {print $1}')
+          if [ -n "$GMPXX_OLD" ]; then
+            cp -Lv "$GMP_PREFIX/lib/libgmpxx.4.dylib" "$STAGE/libgmpxx.4.dylib"
+            chmod u+w "$STAGE/libgmpxx.4.dylib"
+            install_name_tool -id "@executable_path/libgmpxx.4.dylib" "$STAGE/libgmpxx.4.dylib"
+            GMP_IN_GMPXX=$(otool -L "$STAGE/libgmpxx.4.dylib" | awk '/libgmp\.10\.dylib/ {print $1}')
+            if [ -n "$GMP_IN_GMPXX" ]; then
+              install_name_tool -change "$GMP_IN_GMPXX" "@executable_path/libgmp.10.dylib" "$STAGE/libgmpxx.4.dylib"
+            fi
+            codesign --force --sign - "$STAGE/libgmpxx.4.dylib"
+            install_name_tool -change "$GMPXX_OLD" "@executable_path/libgmpxx.4.dylib" "$STAGE/benchmark"
+          fi
+
+          codesign --force --sign - "$STAGE/libgmp.10.dylib"
+          codesign --force --sign - "$STAGE/benchmark"
+
+          cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
+          printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd "$(dirname "$0")"' './benchmark --quick' > "$STAGE/run_quick.sh"
+          chmod +x "$STAGE/run_quick.sh"
+
+          tar -czf "${STAGE}.tar.gz" "$STAGE"
+
+          mkdir -p verify_macos
+          tar -xzf "${STAGE}.tar.gz" -C verify_macos
+          otool -L "verify_macos/$STAGE/benchmark"
+          otool -L "verify_macos/$STAGE/benchmark" | grep -F "@executable_path/libgmp.10.dylib"
+          if otool -L "verify_macos/$STAGE/benchmark" | grep -E '/opt/homebrew|/usr/local'; then
+            echo "Error: unbundled Homebrew library path remains in benchmark binary" >&2
+            exit 1
+          fi
+          codesign --verify --verbose "verify_macos/$STAGE/libgmp.10.dylib"
+          codesign --verify --verbose "verify_macos/$STAGE/benchmark"
+          (cd "verify_macos/$STAGE" && ./benchmark --track=1 --quick)
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    name: Create Checksums & Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          for f in \
+            miller-primality-bench-windows-x86_64.zip \
+            miller-primality-bench-linux-x86_64.tar.gz \
+            miller-primality-bench-macos-arm64.tar.gz; do
+            test -f "$f"
+          done
+          sha256sum \
+            miller-primality-bench-windows-x86_64.zip \
+            miller-primality-bench-linux-x86_64.tar.gz \
+            miller-primality-bench-macos-arm64.tar.gz \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS.txt
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/miller-primality-bench-windows-x86_64.zip
+            dist/miller-primality-bench-linux-x86_64.tar.gz
+            dist/miller-primality-bench-macos-arm64.tar.gz
+            dist/SHA256SUMS.txt
+          body: |
+            ## Quick Start
+
+            - **Windows (`x86_64`)**: Extract `miller-primality-bench-windows-x86_64.zip`, open the extracted folder, and double-click `run_quick.bat` (or run `.\benchmark.exe --quick` in PowerShell / Command Prompt).
+            - **Linux (`x86_64`)**:
+              ```bash
+              tar -xzf miller-primality-bench-linux-x86_64.tar.gz
+              cd miller-primality-bench-linux-x86_64
+              ./run_quick.sh
+              ```
+            - **macOS (`arm64`, Apple Silicon)**:
+              ```bash
+              tar -xzf miller-primality-bench-macos-arm64.tar.gz
+              xattr -cr miller-primality-bench-macos-arm64
+              cd miller-primality-bench-macos-arm64
+              ./run_quick.sh
+              ```
+            - **Plot SVG figures** (requires Python 3 standard library only):
+              ```bash
+              python3 scripts/plot_results.py
+              ```
+
+            ## Unsigned Binary Notice
+
+            - **Windows SmartScreen**: The executable is not signed with a commercial Authenticode certificate. If Windows Defender SmartScreen shows *"Windows protected your PC"*, click **More info -> Run anyway** (or run `Unblock-File .\miller-primality-bench-windows-x86_64.zip` in PowerShell prior to extraction).
+            - **macOS Gatekeeper**: Binaries are ad-hoc signed (`codesign --sign -`) rather than Apple Developer ID notarized. Remove the quarantine attribute before first execution with:
+              ```bash
+              xattr -cr miller-primality-bench-macos-arm64
+              ```
+
+            ## Integrity & Licensing
+
+            - Verify archive checksums against `SHA256SUMS.txt` (`sha256sum -c SHA256SUMS.txt` on Linux, `shasum -a 256 -c SHA256SUMS.txt` on macOS, or `Get-FileHash` on Windows PowerShell).
+            - GMP is dynamically linked as a shared library under **LGPLv3**; see the bundled `THIRD_PARTY_LICENSES.md` for details and official GMP source links.

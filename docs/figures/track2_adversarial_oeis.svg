@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="620" viewBox="0 0 1180 620" style="background:#FFFFFF;font-family:Segoe UI, Inter, -apple-system, Arial, sans-serif;">
+<defs>
+<clipPath id="clip_t2_adv"><rect x="234.0" y="81.0" width="622.0" height="470.0"/></clipPath>
+</defs>
+<rect x="0" y="0" width="1180" height="620" fill="#FFFFFF"/>
+<text x="590.0" y="29.0" text-anchor="middle" font-size="17.5" font-weight="700" fill="#0F172A">Track 2 Detail: Curated Carmichael Numbers, Jaeschke Pseudoprime &amp; OEIS A014233</text>
+<text x="590.0" y="49.0" text-anchor="middle" font-size="12.0" fill="#64748B">Log-scale per-call latency (ns, 5,000× anti-LICM barrier) with exact witness base index for Sinclair-7 vs. Miller-GRH (LLS)</text>
+<rect x="235" y="82" width="620" height="468" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1" rx="4"/>
+<line x1="269.6" y1="82" x2="269.6" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="269.6" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">20 ns</text>
+<line x1="379.8" y1="82" x2="379.8" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="379.8" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">50 ns</text>
+<line x1="463.2" y1="82" x2="463.2" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="463.2" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">100 ns</text>
+<line x1="546.5" y1="82" x2="546.5" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="546.5" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">200 ns</text>
+<line x1="656.7" y1="82" x2="656.7" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="656.7" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">500 ns</text>
+<line x1="740.1" y1="82" x2="740.1" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="740.1" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">1000 ns</text>
+<line x1="823.4" y1="82" x2="823.4" y2="550" stroke="#E2E8F0" stroke-width="1"/>
+<text x="823.4" y="567.0" text-anchor="middle" font-size="10.8" fill="#475569">2000 ns</text>
+<text x="545.0" y="589.0" text-anchor="middle" font-size="12.0" font-weight="600" fill="#0F172A">Per-Call Median Latency (ns, log₁₀ scale)</text>
+<text x="225.0" y="104.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">Carmichael_561 (10b)</text>
+<rect x="235.0" y="87.5" width="68.8" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="97.5" width="66.6" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="107.5" width="183.8" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="104.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #1 (27 ns) | LLS p=2 (#1, 69 ns)</text>
+<line x1="235" y1="118.0" x2="855" y2="118.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="140.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">Carmichael_1105 (11b)</text>
+<rect x="235.0" y="123.5" width="76.1" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="133.5" width="71.7" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="143.5" width="187.7" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="140.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #1 (28 ns) | LLS p=2 (#1, 71 ns)</text>
+<line x1="235" y1="154.0" x2="855" y2="154.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="176.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">Carmichael_1729 (11b)</text>
+<rect x="235.0" y="159.5" width="51.0" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="169.5" width="39.1" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="179.5" width="159.5" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="176.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #1 (23 ns) | LLS p=2 (#1, 57 ns)</text>
+<line x1="235" y1="190.0" x2="855" y2="190.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="212.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">Carmichael_41041 (16b)</text>
+<rect x="235.0" y="195.5" width="113.7" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="205.5" width="108.0" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="215.5" width="202.9" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="212.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #1 (39 ns) | LLS p=2 (#1, 81 ns)</text>
+<line x1="235" y1="226.0" x2="855" y2="226.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="248.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a1_2 (11b)</text>
+<rect x="235.0" y="231.5" width="169.2" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="241.5" width="164.0" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="251.5" width="208.6" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="248.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #2 (61 ns) | LLS p=3 (#2, 85 ns)</text>
+<line x1="235" y1="262.0" x2="855" y2="262.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="284.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a2_2..3 (21b)</text>
+<rect x="235.0" y="267.5" width="232.9" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="277.5" width="277.0" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="287.5" width="304.7" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="284.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #2 (104 ns) | LLS p=5 (#3, 189 ns)</text>
+<line x1="235" y1="298.0" x2="855" y2="298.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="320.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a3_2..5 (25b)</text>
+<rect x="235.0" y="303.5" width="245.0" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="313.5" width="317.5" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="323.5" width="326.9" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="320.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #2 (115 ns) | LLS p=7 (#4, 227 ns)</text>
+<line x1="235" y1="334.0" x2="855" y2="334.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="356.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a4_2..7 (32b)</text>
+<rect x="235.0" y="339.5" width="292.4" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="349.5" width="403.6" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="359.5" width="402.1" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="356.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #2 (171 ns) | LLS p=11 (#5, 425 ns)</text>
+<line x1="235" y1="370.0" x2="855" y2="370.0" stroke="#F1F5F9" stroke-width="1"/>
+<rect x="236" y="371.0" width="618" height="34" fill="#FEF3C7" fill-opacity="0.45"/>
+<text x="225.0" y="392.0" text-anchor="end" font-size="10.8" font-weight="700" fill="#D55E00">Jaeschke_u32_2_7_61 (33b)</text>
+<rect x="235.0" y="375.5" width="366.7" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="385.5" width="291.5" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="395.5" width="315.7" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="392.0" text-anchor="start" font-size="10.2" font-weight="600" fill="#D55E00">MR7 #4 (317 ns) | LLS p=3 (#2, 207 ns)</text>
+<line x1="235" y1="406.0" x2="855" y2="406.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="428.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a5_2..11 (41b)</text>
+<rect x="235.0" y="411.5" width="324.2" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="421.5" width="461.8" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="431.5" width="457.1" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="428.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #2 (222 ns) | LLS p=13 (#6, 671 ns)</text>
+<line x1="235" y1="442.0" x2="855" y2="442.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="464.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a6_2..13 (42b)</text>
+<rect x="235.0" y="447.5" width="403.7" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="457.5" width="472.8" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="467.5" width="473.1" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="464.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #4 (430 ns) | LLS p=17 (#7, 766 ns)</text>
+<line x1="235" y1="478.0" x2="855" y2="478.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="500.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a7_2..17 (49b)</text>
+<rect x="235.0" y="483.5" width="412.2" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="493.5" width="510.7" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="503.5" width="512.1" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="500.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #4 (462 ns) | LLS p=23 (#9, 1060 ns)</text>
+<line x1="235" y1="514.0" x2="855" y2="514.0" stroke="#F1F5F9" stroke-width="1"/>
+<text x="225.0" y="536.0" text-anchor="end" font-size="10.8" font-weight="600" fill="#0F172A">OEIS_A014233_a9_2..23 (62b)</text>
+<rect x="235.0" y="519.5" width="452.8" height="8.4" fill="#0072B2" rx="1.5"/>
+<rect x="235.0" y="529.5" width="588.9" height="8.4" fill="#3898EC" rx="1.5"/>
+<rect x="235.0" y="539.5" width="587.1" height="8.4" fill="#E69F00" rx="1.5"/>
+<text x="867.0" y="536.0" text-anchor="start" font-size="10.2" fill="#475569">MR7 #4 (648 ns) | LLS p=37 (#12, 1977 ns)</text>
+<rect x="669.0" y="94.0" width="174.0" height="64.0" fill="#FFFFFF" fill-opacity="0.95" stroke="#CBD5E1" stroke-width="1" rx="4"/>
+<rect x="680.0" y="102.5" width="14" height="10" fill="#0072B2" rx="1.8"/>
+<text x="707.0" y="111.8" text-anchor="start" font-size="10.8" fill="#0F172A">MR_Sinclair7 (7 bases)</text>
+<rect x="680.0" y="120.5" width="14" height="10" fill="#3898EC" rx="1.8"/>
+<text x="707.0" y="129.8" text-anchor="start" font-size="10.8" fill="#0F172A">MR_Primes12 (12 primes)</text>
+<rect x="680.0" y="138.5" width="14" height="10" fill="#E69F00" rx="1.8"/>
+<text x="707.0" y="147.8" text-anchor="start" font-size="10.8" fill="#0F172A">MillerGRH_LLS (Table)</text>
+</svg>

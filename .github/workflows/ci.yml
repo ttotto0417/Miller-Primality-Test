@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+          - os: macos-latest
+            shell: bash
+          - os: windows-latest
+            shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libgmp-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for pkg in ninja pkg-config gmp; do
+            brew list "$pkg" &>/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install "$pkg"
+          done
+
+      - name: Setup MSYS2 UCRT64 & install dependencies (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gmp
+
+      - name: Configure CMake
+        shell: ${{ matrix.shell }}
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_MARCH_NATIVE=OFF
+
+      - name: Build targets
+        shell: ${{ matrix.shell }}
+        run: cmake --build build
+
+      - name: Run unit tests
+        shell: ${{ matrix.shell }}
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run benchmark smoke test
+        shell: ${{ matrix.shell }}
+        run: ./build/benchmark --track=1 --track=2 --quick
