@@ -16,13 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            shell: bash
-          - os: macos-latest
-            shell: bash
-          - os: windows-latest
-            shell: msys2 {0}
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
 
     steps:
       - name: Checkout repository
@@ -54,18 +51,20 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gmp
 
-      - name: Configure CMake
-        shell: ${{ matrix.shell }}
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_MARCH_NATIVE=OFF
+      - name: Configure, build, test, and smoke-run (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_MARCH_NATIVE=OFF
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          ./build/benchmark --track=1 --track=2 --quick
 
-      - name: Build targets
-        shell: ${{ matrix.shell }}
-        run: cmake --build build
-
-      - name: Run unit tests
-        shell: ${{ matrix.shell }}
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Run benchmark smoke test
-        shell: ${{ matrix.shell }}
-        run: ./build/benchmark --track=1 --track=2 --quick
+      - name: Configure, build, test, and smoke-run (Windows MSYS2)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_MARCH_NATIVE=OFF
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          ./build/benchmark --track=1 --track=2 --quick
