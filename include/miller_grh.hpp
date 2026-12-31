@@ -409,7 +409,7 @@ miller_grh_u64_with_primes(uint64_t n, uint64_t eff_bound,
 
     // Clamping to `n - 1` handles tiny odd integers `n <= B` cleanly: any composite `n`
     // has its smallest prime factor `p <= sqrt(n) <= n - 1`, caught immediately by `n % l == 0`.
-    const uint64_t eff_bound = std::min(n - 1ULL, grh_bound_u64(n, bound));
+    const uint64_t eff_bound = std::min<uint64_t>(n - 1U, grh_bound_u64(n, bound));
     if (table.max_covered() < eff_bound) {
         throw std::out_of_range(
             "is_prime_miller_grh: PrimeTable does not cover required GRH bound");
@@ -434,7 +434,7 @@ is_prime_miller_grh(uint64_t n, GRHBound bound = GRHBound::LLS,
         return false;
     }
 
-    const uint64_t eff_bound = std::min(n - 1ULL, grh_bound_u64(n, bound));
+    const uint64_t eff_bound = std::min<uint64_t>(n - 1U, grh_bound_u64(n, bound));
 
     if (mode == BaseMode::PrimesOnly) {
         const std::vector<uint64_t> primes = segmented_primes_up_to(eff_bound);
@@ -607,7 +607,7 @@ inspect_miller_grh(uint64_t n, GRHBound bound, const PrimeTable& table) {
         return {false, raw_b, 0ULL, 0U, 2ULL, true};
     }
 
-    const uint64_t eff_b = std::min(n - 1ULL, raw_b);
+    const uint64_t eff_b = std::min<uint64_t>(n - 1U, raw_b);
     if (table.max_covered() < eff_b) {
         throw std::out_of_range(
             "inspect_miller_grh(u64): PrimeTable does not cover required GRH bound");
@@ -683,7 +683,7 @@ inspect_miller_grh(uint64_t n, GRHBound bound = GRHBound::LLS) {
         const PrimeTable empty;
         return inspect_miller_grh(n, bound, empty);
     }
-    const uint64_t eff_b = std::min(n - 1ULL, grh_bound_u64(n, bound));
+    const uint64_t eff_b = std::min<uint64_t>(n - 1U, grh_bound_u64(n, bound));
     const PrimeTable table(eff_b);
     return inspect_miller_grh(n, bound, table);
 }
@@ -796,7 +796,7 @@ is_prime_miller_original_1976_u64(uint64_t n, GRHBound bound,
         return false;
     }
 
-    const uint64_t eff_bound = std::min(n - 1ULL, grh_bound_u64(n, bound));
+    const uint64_t eff_bound = std::min<uint64_t>(n - 1U, grh_bound_u64(n, bound));
     if (table.max_covered() < eff_bound) {
         throw std::out_of_range(
             "is_prime_miller_original_1976_u64: PrimeTable too small");

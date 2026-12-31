@@ -212,7 +212,8 @@ void test_montgomery64_and_gmp_helpers() {
     REQUIRE(mp_u64_max == expected_max);
 
     // Verify zero-allocation `mpz_fits_u64`, `mpz_get_u64`, and 2-arg `mpz_cmp_u64`.
-    for (uint64_t v : {0ULL, 1ULL, u32_max, u32_max + 1ULL, big_p1, big_p2, u64_max}) {
+    for (uint64_t v : std::initializer_list<uint64_t>{
+             0ULL, 1ULL, u32_max, u32_max + 1ULL, big_p1, big_p2, u64_max}) {
         const mpz_class mv = mpz_from_u64(v);
         REQUIRE(mpz_fits_u64(mv.get_mpz_t()));
         REQUIRE(mpz_get_u64(mv.get_mpz_t()) == v);
