@@ -476,7 +476,7 @@ Theorem 4.3 + Theorem 2.8 + Corollary 2.9을 결합하면, $(\mathbb{Z}/n\mathbb
 
 > **Why $O(\log^4 n)$ Appears Cleanly with Prime Bases**:
 > Harvey–van der Hoeven 곱셈 $M(b) = O(b \log b)$를 적용하면 기저당 비용은 $O(b^2 \log b)$이고, 소수 기저 개수는 $\Theta(b^2 / \log b)$입니다. 두 식을 곱할 때 $\log b = \Theta(\log\log n)$ 인자가 정확히 약분되어 비트 복잡도가 순수 $O(b^4) = O(\log^4 n)$이 됩니다.
-> (참고: Miller 1976 원논문에서 제시한 "$O(\log^4 n)$ steps"는 당시 Schönhage–Strassen 기준 $\log\log$ 인자를 제외한 $\tilde{O}(\log^4 n)$ 또는 소수 기저 기준 $O(\log^4 n \log\log\log n)$에 해당하며, 이후 무조건적 다항 시간 알고리즘인 **AKS (2002, Lenstra–Pomerance 개선판)**의 $\tilde{O}(\log^6 n)$보다 점근적으로 2차수 빠릅니다.)
+> (참고: Miller 1976 원논문에서 제시한 "$O(\log^4 n)$ steps"는 당시 Schönhage–Strassen 기준 $\log\log$ 인자를 제외한 $\tilde{O}(\log^4 n)$ 또는 소수 기저 기준 $O(\log^4 n \log\log\log n)$에 해당하며, 이후 무조건적 다항 시간 알고리즘인 **AKS**(2002/2004 원논문 $\tilde{O}(\log^{7.5} n)$, Lenstra–Pomerance 개선판 $\tilde{O}(\log^6 n)$)보다 점근적으로 최소 2차수 빠릅니다.)
 
 ### 5.3 Concrete Base Counts Across Benchmark Sizes (Phase 3–4 Preview)
 

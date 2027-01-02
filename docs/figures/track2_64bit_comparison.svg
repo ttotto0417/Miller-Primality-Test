@@ -5,7 +5,7 @@
 </defs>
 <rect x="0" y="0" width="1240" height="568" fill="#FFFFFF"/>
 <text x="620.0" y="29.0" text-anchor="middle" font-size="17.5" font-weight="700" fill="#0F172A">Track 2: 64-bit Primality Algorithms Across Input Categories &amp; Bit-Widths</text>
-<text x="620.0" y="49.0" text-anchor="middle" font-size="12.0" fill="#64748B">Shared Montgomery64 kernel; Primes (n=2,000 (500 AllInt/M1976), IQR &lt; 1%) vs. Semiprimes, Composites (n=2,000), &amp; Adversarial (n=265)</text>
+<text x="620.0" y="49.0" text-anchor="middle" font-size="12.0" fill="#64748B">Shared Montgomery64 kernel; Primes (n=2,000 (500 AllInt/M1976), IQR med 0.48%, max 2.33%) vs. Semiprimes, Composites (n=2,000), &amp; Adversarial (n=265)</text>
 <rect x="92.0" y="94.0" width="530.0" height="350.0" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1" rx="4"/>
 <text x="357.0" y="83.0" text-anchor="middle" font-size="13.2" font-weight="600" fill="#0F172A">Per-Item Median Latency at 64-bit by Category (µs, Log Scale)</text>
 <line x1="92.0" y1="435.9" x2="622.0" y2="435.9" stroke="#E2E8F0" stroke-width="1"/>

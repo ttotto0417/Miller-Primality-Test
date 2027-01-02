@@ -4,6 +4,7 @@
 #include "sieve.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -50,8 +51,9 @@ enum class GRHBound {
     /// Youness Lamzouri, Xiannan Li, & Kannan Soundararajan (2015, Math. Comp. 84,
     /// Theorem 1.1; 2017 Corrigendum, Math. Comp. 86):
     /// `B = floor((ln n)^2)` for `n >= 3000`, PROVIDED `n` has no prime divisor `<= B`
-    /// (so the prime-divisor correction term `B(n)` vanishes; enforced in our loop by
-    /// explicit trial divisibility `l | n` prior to each SPRP test).
+    /// (so the prime-divisor correction term `B(n)` vanishes; our loop checks `l | n`
+    /// as a fast single-limb composite early-exit before each SPRP test, while `is_sprp_u64`
+    /// itself also rejects any prime divisor `l < n`).
     /// Automatically falls back to Bach's `2 * (ln n)^2` bound for `n < 3000`.
     LLS
 };
@@ -488,7 +490,9 @@ miller_grh_mpz_with_primes(const mpz_class& n, uint64_t eff_bound,
         if (l > eff_bound) {
             break;
         }
-        // Step 5b: Fast single-limb exact divisibility check `l | n` (enforces LLS hypothesis).
+        // Step 5b: Fast single-limb exact divisibility check `l | n` (`2 <= l < n`),
+        // acting as an early-exit composite filter (`is_sprp_u64` also rejects `l | n`)
+        // and explicitly ruling out prime divisors `<= B` for LLS Theorem 1.1(2).
         if (mpz_is_divisible_u64(n.get_mpz_t(), l, div_scratch)) {
             is_prime = false;
             break;
@@ -564,6 +568,189 @@ is_prime_miller_grh(const mpz_class& n, GRHBound bound = GRHBound::LLS,
             break;
         }
         if (!ctx.is_sprp_u64(a)) {
+            is_prime = false;
+            break;
+        }
+    }
+
+    mpz_clear(div_scratch);
+    return is_prime;
+}
+
+// ============================================================================
+// Small-Prime Pre-Filtered Miller-GRH Ablation (Track 3 Odd-Composite Analysis)
+// ============================================================================
+//
+// In the baseline `is_prime_miller_grh` kernel above, divisibility `l | n` is checked
+// interleavingly right before `is_sprp_u64(l)`. Consequently, any odd composite `n`
+// passes `l = 2` divisibility and immediately pays a full `b`-bit `mpz_powm` on base `2`
+// before `3 | n`, `5 | n`, `7 | n`, ... are ever inspected (keeping its pure-SPRP kernel
+// strictly aligned with prefilter-free `is_prime_mr_probabilistic`).
+//
+// To isolate the effect of small-prime trial division (matching `mpz_probab_prime_p`'s
+// internal pre-filter up to `~1000`), `is_prime_miller_grh_prefiltered` packs all 168 odd
+// primes `3 <= p <= 1009` at compile time into 24 64-bit limb products and screens `n > 1009`
+// via `mpn_mod_1` + `std::gcd` BEFORE allocating `MpzSprpContext` or entering `mpz_powm`.
+
+namespace detail {
+
+inline constexpr uint64_t kPreFilterMaxPrime = 1009ULL;
+
+struct PreFilterChunkTable {
+    std::array<uint64_t, 32> products{};
+    size_t num_chunks = 0U;
+};
+
+consteval PreFilterChunkTable make_prefilter_chunks() {
+    PreFilterChunkTable tbl{};
+    uint64_t cur = 1ULL;
+    for (uint64_t p = 3ULL; p <= kPreFilterMaxPrime; p += 2ULL) {
+        bool prime = true;
+        for (uint64_t d = 3ULL; d * d <= p; d += 2ULL) {
+            if ((p % d) == 0ULL) {
+                prime = false;
+                break;
+            }
+        }
+        if (!prime) {
+            continue;
+        }
+        if (cur > std::numeric_limits<uint64_t>::max() / p) {
+            tbl.products[tbl.num_chunks++] = cur;
+            cur = p;
+        } else {
+            cur *= p;
+        }
+    }
+    if (cur > 1ULL) {
+        tbl.products[tbl.num_chunks++] = cur;
+    }
+    return tbl;
+}
+
+inline constexpr PreFilterChunkTable kPreFilterChunks = make_prefilter_chunks();
+static_assert(kPreFilterChunks.num_chunks > 0U &&
+              kPreFilterChunks.num_chunks <= 32U);
+
+/// Returns `true` iff `n > kPreFilterMaxPrime` has an odd prime factor `p <= 1009`.
+[[nodiscard]] inline bool has_small_odd_prime_factor_u64(uint64_t n) noexcept {
+    assert(n > kPreFilterMaxPrime);
+    for (size_t i = 0U; i < kPreFilterChunks.num_chunks; ++i) {
+        const uint64_t prod = kPreFilterChunks.products[i];
+        if (std::gcd(n % prod, prod) > 1ULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Returns `true` iff `n > kPreFilterMaxPrime` has an odd prime factor `p <= 1009`
+/// using zero-allocation single-limb `mpn_mod_1` scans (`GMP_NUMB_BITS == 64`).
+[[nodiscard]] inline bool
+has_small_odd_prime_factor_mpz(const mpz_t n) noexcept {
+    const mp_limb_t* limbs = mpz_limbs_read(n);
+    const mp_size_t nlimbs = static_cast<mp_size_t>(mpz_size(n));
+    for (size_t i = 0U; i < kPreFilterChunks.num_chunks; ++i) {
+        const uint64_t prod = kPreFilterChunks.products[i];
+        const uint64_t rem = static_cast<uint64_t>(
+            mpn_mod_1(limbs, nlimbs, static_cast<mp_limb_t>(prod)));
+        if (std::gcd(rem, prod) > 1ULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace detail
+
+/// Deterministic 64-bit Miller-GRH variant with packed small-prime pre-filtering (`p <= 1009`).
+/// Preserves exact GRH witness coverage (`is_sprp_u64` is still verified for every prime
+/// `2 <= l <= min(n - 1, B)` when no small divisor is present).
+[[nodiscard]] inline bool
+is_prime_miller_grh_prefiltered(uint64_t n, GRHBound bound,
+                                const PrimeTable& table) {
+    if (n < 2ULL) {
+        return false;
+    }
+    if (n == 2ULL || n == 3ULL) {
+        return true;
+    }
+    if ((n & 1ULL) == 0ULL) {
+        return false;
+    }
+    const uint64_t eff_bound =
+        std::min<uint64_t>(n - 1U, grh_bound_u64(n, bound));
+    if (table.max_covered() < eff_bound) {
+        throw std::out_of_range(
+            "is_prime_miller_grh_prefiltered(u64): PrimeTable does not cover required GRH bound");
+    }
+    if (n <= detail::kPreFilterMaxPrime) {
+        return detail::miller_grh_u64_with_primes(n, eff_bound, table.primes());
+    }
+    if (detail::has_small_odd_prime_factor_u64(n)) {
+        return false;
+    }
+
+    const Montgomery64 mont(n);
+    const auto [d, s] = decompose_n_minus_1(n);
+    for (uint64_t l : table.primes()) {
+        if (l > eff_bound) {
+            break;
+        }
+        if (l > detail::kPreFilterMaxPrime && (n % l == 0ULL)) {
+            return false;
+        }
+        if (!is_sprp_u64(mont, d, s, l)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Deterministic multi-precision Miller-GRH variant with packed `mpn_mod_1` small-prime
+/// pre-filtering (`3 <= p <= 1009`) prior to `MpzSprpContext` and `mpz_powm`.
+/// Isolates the exact impact of small-prime trial division on random odd composites
+/// relative to `GMP_BPSW` (`mpz_probab_prime_p`) while keeping prime/semiprime behavior exact.
+[[nodiscard]] inline bool
+is_prime_miller_grh_prefiltered(const mpz_class& n, GRHBound bound,
+                                const PrimeTable& table) {
+    if (n < 2) {
+        return false;
+    }
+    if (n == 2 || n == 3) {
+        return true;
+    }
+    if (mpz_even_p(n.get_mpz_t())) {
+        return false;
+    }
+    const uint64_t eff_bound =
+        detail::clamp_bound_to_n_minus_1(n, grh_bound_mpz(n, bound));
+    if (table.max_covered() < eff_bound) {
+        throw std::out_of_range(
+            "is_prime_miller_grh_prefiltered(mpz): PrimeTable does not cover required GRH bound");
+    }
+    if (mpz_cmp_u64(n.get_mpz_t(), detail::kPreFilterMaxPrime) <= 0) {
+        return detail::miller_grh_mpz_with_primes(n, eff_bound, table.primes());
+    }
+    if (detail::has_small_odd_prime_factor_mpz(n.get_mpz_t())) {
+        return false;
+    }
+
+    const MpzSprpContext ctx(n);
+    mpz_t div_scratch;
+    mpz_init(div_scratch);
+
+    bool is_prime = true;
+    for (uint64_t l : table.primes()) {
+        if (l > eff_bound) {
+            break;
+        }
+        if (l > detail::kPreFilterMaxPrime &&
+            mpz_is_divisible_u64(n.get_mpz_t(), l, div_scratch)) {
+            is_prime = false;
+            break;
+        }
+        if (!ctx.is_sprp_u64(l)) {
             is_prime = false;
             break;
         }
@@ -769,7 +956,7 @@ namespace detail {
 
 }  // namespace detail
 
-/// Faithful 64-bit implementation of Miller's Original 1976 Algorithm
+/// Controlled 64-bit ablation of Miller's Original 1976 Algorithm
 /// (JCSS 13(3), pp. 300-317; see docs/theory.md Section 3.1, Theorem 3.1):
 ///   - Step 2:  Reject perfect powers `n = m^k` (`k >= 2`, Theorem 3.1 Case 1).
 ///   - Step 4a: Reject if `1 < gcd(a, n) < n`.
@@ -777,7 +964,10 @@ namespace detail {
 ///   - Step 4c: Factor extraction `1 < gcd(x_r - 1, n) < n` for `r = 0..s-1`
 ///              (splits Carmichael numbers via quadratic character disagreement, Subcase 2b).
 ///
-/// Cross-validates Proposition 4.2 (exact algebraic equivalence with SPRP).
+/// Note on Controlled Base Set:
+///   Shares the modern `GRHBound` (`LLS` / `Bach`) and prime-base `PrimeTable` rather than
+///   1976's all-integer/Oesterle bound so benchmarks isolate the pure algebraic overhead of
+///   Step 2 + Step 4c relative to the modern SPRP criterion (cross-validating Proposition 4.2).
 [[nodiscard]] inline bool
 is_prime_miller_original_1976_u64(uint64_t n, GRHBound bound,
                                   const PrimeTable& table) {
@@ -837,8 +1027,9 @@ is_prime_miller_original_1976_u64(uint64_t n, GRHBound bound,
     return true;
 }
 
-/// Multi-precision (`mpz_class`) implementation of Miller's Original 1976 Algorithm
-/// using GMP's `mpz_perfect_power_p` (Step 2) and `mpz_gcd` factor extraction (Step 4c).
+/// Multi-precision (`mpz_class`) controlled ablation of Miller's Original 1976 Algorithm
+/// using GMP's `mpz_perfect_power_p` (Step 2) and `mpz_gcd` factor extraction (Step 4c)
+/// over the shared `GRHBound` + `PrimeTable` prime-base set.
 /// Enables empirical verification of Theorem 3.1 Subcase 2b and Proposition 4.2 on
 /// 128..1024-bit Carmichael numbers and Arnault multi-base strong pseudoprimes.
 [[nodiscard]] inline bool

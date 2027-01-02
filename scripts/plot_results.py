@@ -358,7 +358,7 @@ class SvgCanvas:
         for i in range(len(self.text_boxes)):
             for j in range(i + 1, len(self.text_boxes)):
                 a, b = self.text_boxes[i], self.text_boxes[j]
-                if a.intersects(b, pad=-0.3):
+                if a.intersects(b, pad=0.0):
                     issues.append(
                         f"Text overlap in {fig_name}: [{a.tag}] vs [{b.tag}]"
                     )
@@ -447,7 +447,7 @@ class SvgCanvas:
             + [
                 tb
                 for tb in self.text_boxes
-                if tb.tag.startswith(("callout_", "ref_line_lbl:", "mr32_note:", "bar_val:"))
+                if tb.tag.startswith(("callout_", "ref_line_lbl:", "mr32_note:", "bar_val:", "t3_gap"))
             ]
         )
         for sx0, sy0, sx1, sy1, slbl in self.segments:
@@ -953,7 +953,15 @@ def plot_track1(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
         for k_v, med_v, iqr_v in sub:
             lo_v = max(y_min_l * 1.08, med_v - 0.5 * iqr_v)
             hi_v = med_v + 0.5 * iqr_v
-            draw_iqr_whisker(svg, sx(k_v), sy(lo_v), sy(hi_v), col)
+            draw_iqr_whisker(
+                svg,
+                sx(k_v),
+                sy(lo_v),
+                sy(hi_v),
+                col,
+                record_seg=True,
+                label=f"whisker:t1_{key}[{k_v}]",
+            )
         draw_polyline(
             svg,
             [(sx(k_v), sy(med_v)) for k_v, med_v, _ in sub],
@@ -1101,14 +1109,34 @@ def plot_track2(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
         else f"n={n_p_main:,}"
     )
 
+    import csv as _csv
+
+    _t2_csv = results_dir / "track2_64bit.csv"
+    with _t2_csv.open("r", encoding="utf-8", newline="") as _fh:
+        _prime_iqr_pct = sorted(
+            100.0 * float(r["iqr_ms"]) / float(r["median_ms"])
+            for r in _csv.DictReader(_fh)
+            if r.get("category") == "primes" and float(r.get("median_ms") or 0.0) > 0.0
+        )
+    if _prime_iqr_pct:
+        _mid = len(_prime_iqr_pct) // 2
+        _p_iqr_med = (
+            _prime_iqr_pct[_mid]
+            if len(_prime_iqr_pct) % 2 == 1
+            else 0.5 * (_prime_iqr_pct[_mid - 1] + _prime_iqr_pct[_mid])
+        )
+        _p_iqr_str = f"IQR med {_p_iqr_med:.2f}%, max {_prime_iqr_pct[-1]:.2f}%"
+    else:
+        _p_iqr_str = "IQR n/a"
+
     svg = SvgCanvas(
         1240,
         568,
         "Track 2: 64-bit Primality Algorithms Across Input Categories & Bit-Widths",
-        f"Shared Montgomery64 kernel; Primes ({p_n_str}, IQR < 1%) vs. Semiprimes, Composites (n={n_comp:,}), & Adversarial (n={n_adv:,})",
+        f"Shared Montgomery64 kernel; Primes ({p_n_str}, {_p_iqr_str}) vs. Semiprimes, Composites (n={n_comp:,}), & Adversarial (n={n_adv:,})",
     )
 
-    # 7 algorithms including PerCallSieve (demonstrating 4.9x per-call sieve overhead on composites)
+    # 7 algorithms including PerCallSieve (demonstrating ~5.8x per-call sieve overhead on composites)
     bar_algos = [
         ("MR_Sinclair7", "MR Sinclair-7", PALETTE["blue"], "square"),
         ("MR_Primes12", "MR Primes-12", PALETTE["sky"], "diamond"),
@@ -1516,7 +1544,7 @@ def plot_track3(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
         1240,
         558,
         "Track 3: Multi-Precision GMP Comparison (128 → 1024 bits)",
-        "GMP BPSW & Probabilistic Miller-Rabin (k=20, 40) vs. Deterministic Miller-GRH (LLS, Bach, & AllIntegers) across 5 input classes",
+        "GMP BPSW & Probabilistic Miller-Rabin (k=20, 40) vs. Deterministic Miller-GRH (LLS, PreFilter, Bach, & AllInt)",
     )
 
     # Left panel: Prime latency vs bit-width (log-log)
@@ -1697,6 +1725,8 @@ def plot_track3(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
         ("MillerGRH_LLS_Table", "Miller-GRH LLS", PALETTE["orange"]),
         ("MillerGRH_Bach_Table", "Miller-GRH Bach", PALETTE["vermilion"]),
     ]
+    if ("composites", "MillerGRH_LLS_PreFilter") in lookup1024:
+        calgos.append(("MillerGRH_LLS_PreFilter", "GRH LLS (PreFilter)", PALETTE["teal"]))
 
     y2_min, y2_max = 0.01, 45000.0
     ly0, ly1 = math.log10(y2_min), math.log10(y2_max)
@@ -1851,13 +1881,24 @@ def plot_track3(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
                     )
             elif cat == "primes" and akey == "MillerGRH_Bach_Table":
                 svg.add_text(
-                    bar_cx + 2.0,
+                    bar_cx - 2.0,
                     top_y - 4.8,
                     fmt_ms_human(val),
-                    size=7.6,
+                    size=7.4,
                     weight="700",
                     fill=PALETTE["vermilion"],
                     anchor="middle",
+                    tag="bar_val",
+                )
+            elif cat == "composites" and akey == "MillerGRH_LLS_PreFilter":
+                svg.add_text(
+                    bx - 1.0,
+                    top_y - 4.8,
+                    fmt_ms_human(val),
+                    size=7.4,
+                    weight="700",
+                    fill=PALETTE["teal"],
+                    anchor="start",
                     tag="bar_val",
                 )
         cx = rx + (ci + 0.5) * gw
@@ -1882,10 +1923,10 @@ def plot_track3(results_dir: Path, out_dir: Path, strict: bool = True) -> None:
     # Dedicated legend inside right panel's open upper-right quadrant
     draw_legend(
         svg,
-        rx + rw - 178,
-        ry + 12,
+        rx + rw - 190,
+        ry + 8,
         [(lbl, col, "", "none") for _, lbl, col in calgos],
-        box_w=166,
+        box_w=180,
         tag="leg_t3_right",
         is_bar=True,
     )
@@ -2005,7 +2046,7 @@ def plot_track4(
         "2.5,3",
         marker="none",
         record_markers=False,
-        record_segments=False,
+        record_segments=True,
     )
     draw_polyline(
         svg,
@@ -2018,7 +2059,7 @@ def plot_track4(
         "5,4",
         marker="none",
         record_markers=False,
-        record_segments=False,
+        record_segments=True,
     )
 
     # Measured Miller-GRH with IQR whiskers
@@ -2032,7 +2073,13 @@ def plot_track4(
     ]
     for x_v, m_v, q_v in grh_meas:
         draw_iqr_whisker(
-            svg, sx(x_v), sy(max(1.1e-2, m_v - 0.5 * q_v)), sy(m_v + 0.5 * q_v), PALETTE["orange"]
+            svg,
+            sx(x_v),
+            sy(max(1.1e-2, m_v - 0.5 * q_v)),
+            sy(m_v + 0.5 * q_v),
+            PALETTE["orange"],
+            record_seg=True,
+            label=f"whisker:t4_grh_{x_v:.2f}",
         )
     draw_polyline(
         svg,
@@ -2049,7 +2096,12 @@ def plot_track4(
     # Projected Miller-GRH (max_b_meas anchor -> vl_proj_rows)
     if vl_proj_rows:
         vl_grh = [(grh_meas[-1][0], grh_meas[-1][1])] + [
-            (float(r["bits"]) * math.log(2.0), float(r["ms_per_item"]))
+            (
+                float(r["mean_ln_n"])
+                if (r.get("mean_ln_n") or "").strip()
+                else float(r["bits"]) * math.log(2.0),
+                float(r["ms_per_item"]),
+            )
             for r in vl_proj_rows
         ]
         draw_polyline(
@@ -2067,7 +2119,12 @@ def plot_track4(
     # Measured MR-40 across full measured + very-large range
     mr_all = [(float(r["mean_ln_n"]), float(r["mr40_median_ms"])) for r in scale_rows] + sorted(
         (
-            (float(r["bits"]) * math.log(2.0), float(r["ms_per_item"]))
+            (
+                float(r["mean_ln_n"])
+                if (r.get("mean_ln_n") or "").strip()
+                else float(r["bits"]) * math.log(2.0),
+                float(r["ms_per_item"]),
+            )
             for r in vl_rows
             if r["category"] == "primes" and r["algorithm"] == "MR_Prob_k40"
         ),
@@ -2088,7 +2145,12 @@ def plot_track4(
     # Measured live GRH composite rejection across very-large range
     grh_comp = sorted(
         (
-            (float(r["bits"]) * math.log(2.0), float(r["ms_per_item"]))
+            (
+                float(r["mean_ln_n"])
+                if (r.get("mean_ln_n") or "").strip()
+                else float(r["bits"]) * math.log(2.0),
+                float(r["ms_per_item"]),
+            )
             for r in vl_rows
             if r["category"] == "semiprimes" and r["algorithm"] == "MillerGRH_LLS_Table"
         ),
@@ -2199,7 +2261,8 @@ def plot_track4(
             tag="ref_line_lbl",
         )
 
-    # Local GRH alpha & gamma_eff: multi-limb steps only (b_prev >= 96 excludes 1-limb -> 2-limb jump)
+    # Local GRH alpha & gamma_eff: multi-limb steps only (b_prev >= 96 excludes 1-limb -> 2-limb jump),
+    # computed consistently with respect to mean_ln_n (matching track4_scaling.csv & benchmark_report.md).
     alpha_pts_meas: List[Tuple[float, float]] = []
     gamma_pts: List[Tuple[float, float]] = []
     for i in range(1, len(scale_rows)):
@@ -2209,7 +2272,9 @@ def plot_track4(
         alpha_pts_meas.append((float(b1), float(scale_rows[i]["local_alpha_grh"])))
         t0 = float(scale_rows[i - 1]["grh_us_per_base"])
         t1 = float(scale_rows[i]["grh_us_per_base"])
-        g = math.log(t1 / t0) / math.log(float(b1) / float(b0)) - 1.0
+        ln0 = float(scale_rows[i - 1]["mean_ln_n"])
+        ln1 = float(scale_rows[i]["mean_ln_n"])
+        g = math.log(t1 / t0) / math.log(ln1 / ln0) - 1.0
         gamma_pts.append((float(b1), g))
 
     r_last_meas = scale_rows[-1]
@@ -2220,9 +2285,9 @@ def plot_track4(
     if vl_proj_rows:
         r_first_vl = vl_proj_rows[0]
         b_first = float(r_first_vl["bits"])
-        b_last_m = float(r_last_meas["bits"])
         ln_last_m = float(r_last_meas["mean_ln_n"])
-        ln_first_v = b_first * math.log(2.0)
+        raw_ln_v = (r_first_vl.get("mean_ln_n") or "").strip()
+        ln_first_v = float(raw_ln_v) if raw_ln_v else b_first * math.log(2.0)
         alpha_bridge = math.log(
             float(r_first_vl["ms_per_item"]) / float(r_last_meas["grh_lls_median_ms"])
         ) / math.log(ln_first_v / ln_last_m)
@@ -2230,7 +2295,7 @@ def plot_track4(
             math.log(
                 float(r_first_vl["per_base_us"]) / float(r_last_meas["grh_us_per_base"])
             )
-            / math.log(b_first / b_last_m)
+            / math.log(ln_first_v / ln_last_m)
             - 1.0
         )
         alpha_pts_proj.append((b_first, alpha_bridge))
@@ -2333,7 +2398,7 @@ def plot_track4(
 
 
 # ----------------------------------------------------------------------------
-# Figure 6: Track 5 — Deterministic Primality Comparison (24..128 bits)
+# Figure 6: Track 5 — Deterministic Primality Comparison (24..1024 bits)
 # ----------------------------------------------------------------------------
 
 
@@ -2360,39 +2425,71 @@ def plot_track5(
     alpha_r, _, _ = ols_log_log(aks_ln_n, aks_r_vals)
     alpha_aks, _, r2_aks = ols_log_log(aks_ln_n, aks_ms_vals)
 
+    all_bits = sorted({int(r["bits"]) for r in rows})
+    max_b = max(all_bits)
+    has_aprcl = "APR_CL" in by_algo
+
+    # Dynamically compute APR-CL vs Miller-GRH crossover bit-width & speedups from CSV
+    cross_bits: Optional[float] = None
+    apr_sp128 = 0.0
+    apr_sp_max = 0.0
+    if has_aprcl:
+        grh_map = {int(r["bits"]): float(r["median_ms"]) for r in by_algo["MillerGRH_LLS_Table"]}
+        apr_map = {int(r["bits"]): float(r["median_ms"]) for r in by_algo["APR_CL"]}
+        common_b = sorted(set(grh_map) & set(apr_map))
+        for b0, b1 in zip(common_b, common_b[1:]):
+            d0 = math.log(apr_map[b0] / grh_map[b0])
+            d1 = math.log(apr_map[b1] / grh_map[b1])
+            if d0 > 0.0 and d1 <= 0.0:
+                frac = d0 / (d0 - d1)
+                cross_bits = b0 + frac * (b1 - b0)
+                break
+        if 128 in grh_map and 128 in apr_map:
+            apr_sp128 = grh_map[128] / apr_map[128]
+        apr_sp_max = float(by_algo["APR_CL"][-1]["speedup_vs_grh"])
+
     svg = SvgCanvas(
         1360,
         620,
-        "Track 5: Deterministic Primality Testing — Miller-GRH vs Fixed-Base MR, Trial Division & AKS",
+        f"Track 5: Deterministic Primality Testing (24–{max_b} bits) — Miller-GRH vs APR-CL, Sinclair-7, Trial Div & AKS",
     )
 
-    # Subtitle
+    cross_str = f"~{round(cross_bits)} bits" if cross_bits is not None else "high bits"
     svg.add_text(
         680.0,
         50.0,
-        "24–128-bit primes: direct median timings (solid) vs polynomial-round & asymptotic projections (dashed)",
-        size=11.4,
+        (
+            f"24–{max_b}-bit primes (log₂ bit-axis): unconditional APR-CL overtakes GRH-conditional Miller test "
+            f"past {cross_str} ({apr_sp_max:.2f}× faster at {max_b}-bit)"
+            if has_aprcl
+            else f"24–{max_b}-bit primes (log₂ bit-axis): deterministic Miller-GRH vs Sinclair-7, Trial Division & AKS"
+        ),
+        size=11.3,
         fill=PALETTE["muted"],
         anchor="middle",
         tag="t5_subtitle",
     )
 
-    bits_ticks = [24, 32, 40, 48, 56, 64, 96, 128]
+    major_ticks = [b for b in [24, 32, 48, 64, 96, 128, 256, 512, 1024] if b <= max_b]
+    minor_ticks = [b for b in [40, 56] if b <= max_b]
+    lb_min, lb_max = math.log2(24.0), math.log2(float(max_b))
+
     algo_styles = [
         ("AKS", PALETTE["vermilion"], "diamond"),
         ("Trial_Division", PALETTE["orange"], "triangle"),
         ("MillerGRH_LLS_Table", PALETTE["blue"], "circle"),
-        ("MR_Sinclair7", PALETTE["green"], "square"),
+        ("APR_CL", PALETTE["purple"], "square"),
+        ("MR_Sinclair7", PALETTE["green"], "diamond"),
     ]
 
     # ------------------------------------------------------------------
-    # Panel A: Absolute Wall-Clock Latency (log10 ms vs bit-length)
+    # Panel A: Absolute Wall-Clock Latency (log10 ms vs log2 bit-length)
     # ------------------------------------------------------------------
     lx, ly, lw, lh = 84.0, 106.0, 556.0, 424.0
     svg.add_text(
         lx,
         86.0,
-        "A. Deterministic Wall-Clock Latency (24–128 bits, log10 ms)",
+        f"A. Deterministic Wall-Clock Latency (24–{max_b} bits, log₁₀ ms)",
         size=13.0,
         weight="700",
         fill=PALETTE["dark"],
@@ -2406,7 +2503,7 @@ def plot_track5(
     y1_min, y1_max = -4.0, 10.5
 
     def sx1(b: float) -> float:
-        return lx + 22.0 + (b - 24.0) / (128.0 - 24.0) * (lw - 44.0)
+        return lx + 22.0 + (math.log2(b) - lb_min) / (lb_max - lb_min) * (lw - 44.0)
 
     def sy1(log_ms: float) -> float:
         return ly + lh - (log_ms - y1_min) / (y1_max - y1_min) * lh
@@ -2437,7 +2534,14 @@ def plot_track5(
         tag="t5_y1_unit",
     )
 
-    for b in bits_ticks:
+    for mb in minor_ticks:
+        tx = sx1(float(mb))
+        svg.add(
+            f'<line x1="{tx:.1f}" y1="{ly:.1f}" x2="{tx:.1f}" y2="{ly + lh:.1f}" '
+            f'stroke="{PALETTE["grid_minor"]}" stroke-width="0.9"/>'
+        )
+
+    for b in major_ticks:
         tx = sx1(float(b))
         svg.add(
             f'<line x1="{tx:.1f}" y1="{ly:.1f}" x2="{tx:.1f}" y2="{ly + lh:.1f}" '
@@ -2451,7 +2555,7 @@ def plot_track5(
             tx,
             ly + lh + 19.0,
             str(b),
-            size=10.5,
+            size=10.2,
             fill=PALETTE["muted"],
             anchor="middle",
             tag=f"t5_x1_{b}",
@@ -2460,7 +2564,7 @@ def plot_track5(
     svg.add_text(
         lx + lw / 2.0,
         ly + lh + 42.0,
-        "Prime Bit-Length (bits)",
+        "Prime Bit-Length b (log₂ scale)",
         size=11.6,
         weight="600",
         fill=PALETTE["dark"],
@@ -2468,13 +2572,19 @@ def plot_track5(
         tag="t5_x1_title",
     )
 
-    # 64-bit register boundary guide in Panel A
     x64_a = sx1(64.0)
     svg.add(
         f'<line x1="{x64_a:.1f}" y1="{ly:.1f}" x2="{x64_a:.1f}" y2="{ly + lh:.1f}" '
         f'stroke="{PALETTE["border"]}" stroke-width="1.1" stroke-dasharray="4,4"/>'
     )
 
+    lrect = (lx, ly, lw, lh)
+    svg.add(
+        f'<defs><clipPath id="clip_t5a_plot">'
+        f'<rect x="{lx:.1f}" y="{ly:.1f}" width="{lw:.1f}" height="{lh:.1f}"/>'
+        f'</clipPath></defs>'
+    )
+    svg.add('<g clip-path="url(#clip_t5a_plot)">')
     for algo, color, marker in algo_styles:
         pts = by_algo.get(algo, [])
         for i in range(len(pts) - 1):
@@ -2487,7 +2597,8 @@ def plot_track5(
                 f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
                 f'stroke="{color}" stroke-width="2.3"{dash}/>'
             )
-        for r in pts:
+            svg.segments.append((x0, y0, x1, y1, f"t5a:{algo}"))
+        for idx_r, r in enumerate(pts):
             med = float(r["median_ms"])
             iqr = float(r["iqr_ms"])
             px, py = sx1(float(r["bits"])), sy1(math.log10(med))
@@ -2500,65 +2611,82 @@ def plot_track5(
                         f'<line x1="{px:.1f}" y1="{yhi:.1f}" x2="{px:.1f}" y2="{ylo:.1f}" '
                         f'stroke="{color}" stroke-width="1.2"/>'
                     )
+                    svg.segments.append((px, yhi, px, ylo, f"whisker:t5a_{algo}[{idx_r}]"))
+            svg.record_point(px, py, lrect, f"t5a:{algo}[{idx_r}]")
             draw_marker(svg, px, py, color, marker)
+    svg.add('</g>')
 
-    # Non-overlapping Panel A annotations
+    td_last = by_algo["Trial_Division"][-1]
+    td_last_b = int(td_last["bits"])
+    td_last_ms = float(td_last["median_ms"])
+    mr_last = by_algo["MR_Sinclair7"][-1]
+    mr_last_b = int(mr_last["bits"])
+    mr_last_ms = float(mr_last["median_ms"])
+
+    aks_last_ms = float(aks_rows[-1]["median_ms"])
+    aks_last_days = aks_last_ms / 86_400_000.0
     svg.add_text(
-        594.0,
-        122.0,
-        "128b: 48.1 d (proj.)",
-        size=10.2,
-        weight="600",
-        fill=PALETTE["vermilion"],
-        anchor="end",
-        tag="t5_pa_aks128",
-    )
-    svg.add_text(
-        114.0,
-        315.0,
-        "24b: 10.8 s (measured)",
+        sx1(float(aks_rows[-1]["bits"])) + 10.0,
+        sy1(math.log10(aks_last_ms)) + 4.0,
+        f"AKS {aks_rows[-1]['bits']}b: {aks_last_days:.1f} d (proj.)",
         size=10.0,
         weight="600",
         fill=PALETTE["vermilion"],
-        tag="t5_pa_aks24",
+        tag="callout_t5_pa_aks128",
     )
     svg.add_text(
-        315.0,
-        322.0,
-        "64b: 1.70 s",
-        size=10.0,
+        sx1(float(td_last_b)) + 8.0,
+        sy1(math.log10(td_last_ms)) + 4.0,
+        f"TD {td_last_b}b: {td_last_ms / 1000.0:.2f} s",
+        size=9.8,
         weight="600",
         fill=PALETTE["orange"],
-        tag="t5_pa_td64",
+        tag="callout_t5_pa_td64",
     )
+    if has_aprcl and max_b >= 1024:
+        grh_last_ms = float(by_algo["MillerGRH_LLS_Table"][-1]["median_ms"])
+        apr_last_ms = float(by_algo["APR_CL"][-1]["median_ms"])
+        svg.add_text(
+            sx1(float(max_b)) - 8.0,
+            sy1(math.log10(grh_last_ms)) - 11.0,
+            f"GRH {max_b}b: {grh_last_ms / 1000.0:.2f} s",
+            size=9.8,
+            weight="600",
+            fill=PALETTE["blue"],
+            anchor="end",
+            tag="callout_t5_pa_grh1024",
+        )
+        draw_callout_pill(
+            svg,
+            sx1(float(max_b)),
+            sy1(math.log10(apr_last_ms)),
+            sx1(float(max_b)) - 68.0,
+            sy1(math.log10(apr_last_ms)) + 78.0,
+            f"APR-CL {max_b}b: {apr_last_ms / 1000.0:.2f} s",
+            PALETTE["purple"],
+            lrect,
+            "t5_pa_apr1024",
+            font_size=9.6,
+        )
     svg.add_text(
-        612.0,
-        433.0,
-        "GRH 128b: 2.22 ms",
-        size=10.2,
-        weight="600",
-        fill=PALETTE["blue"],
-        anchor="end",
-        tag="t5_pa_grh128",
-    )
-    svg.add_text(
-        316.0,
-        503.0,
-        "Sinclair7 64b: 1.13 us (< 2^64)",
-        size=10.0,
+        sx1(float(mr_last_b)) + 8.0,
+        sy1(math.log10(mr_last_ms)) + 4.0,
+        f"Sinclair7 {mr_last_b}b: {mr_last_ms * 1000.0:.2f} µs (< 2⁶⁴)",
+        size=9.8,
         weight="600",
         fill=PALETTE["green"],
-        tag="t5_pa_mr64",
+        tag="callout_t5_pa_mr64",
     )
 
     left_leg = [
-        ("AKS schoolbook", PALETTE["vermilion"], "", "diamond"),
-        ("Trial Division O(n^1/2)", PALETTE["orange"], "", "triangle"),
-        ("Miller-GRH (LLS Table)", PALETTE["blue"], "", "circle"),
-        ("MR-Sinclair7 (7 bases)", PALETTE["green"], "", "square"),
+        ("AKS schoolbook (uncond.)", PALETTE["vermilion"], "", "diamond"),
+        ("Trial Division O(n¹/²)", PALETTE["orange"], "", "triangle"),
+        ("Miller-GRH LLS (cond.)", PALETTE["blue"], "", "circle"),
+        ("APR-CL Jacobi sum (uncond.)", PALETTE["purple"], "", "square"),
+        ("MR-Sinclair7 (< 2⁶⁴ uncond.)", PALETTE["green"], "", "diamond"),
         ("Projected (dashed)", PALETTE["slate"], "6,3.5", "none"),
     ]
-    draw_legend(svg, 400.0, 232.0, left_leg, box_w=226.0, tag="leg_t5_left")
+    draw_legend(svg, 386.0, 148.0, left_leg, box_w=240.0, tag="leg_t5_left")
 
     # ------------------------------------------------------------------
     # Panel B: Slowdown Factor Relative to Miller-GRH (T_algo / T_GRH)
@@ -2567,7 +2695,7 @@ def plot_track5(
     svg.add_text(
         rx,
         86.0,
-        "B. Runtime Ratio vs Miller-GRH (T_algo / T_GRH, log10 scale)",
+        f"B. Runtime Ratio vs Miller-GRH (T_algo / T_GRH, log₁₀ scale)",
         size=13.0,
         weight="700",
         fill=PALETTE["dark"],
@@ -2581,7 +2709,7 @@ def plot_track5(
     y2_min, y2_max = -2.5, 10.5
 
     def sx2(b: float) -> float:
-        return rx + 22.0 + (b - 24.0) / (128.0 - 24.0) * (rw - 44.0)
+        return rx + 22.0 + (math.log2(b) - lb_min) / (lb_max - lb_min) * (rw - 44.0)
 
     def sy2(log_ratio: float) -> float:
         return ry + rh - (log_ratio - y2_min) / (y2_max - y2_min) * rh
@@ -2614,7 +2742,14 @@ def plot_track5(
         tag="t5_y2_unit",
     )
 
-    for b in bits_ticks:
+    for mb in minor_ticks:
+        tx = sx2(float(mb))
+        svg.add(
+            f'<line x1="{tx:.1f}" y1="{ry:.1f}" x2="{tx:.1f}" y2="{ry + rh:.1f}" '
+            f'stroke="{PALETTE["grid_minor"]}" stroke-width="0.9"/>'
+        )
+
+    for b in major_ticks:
         tx = sx2(float(b))
         svg.add(
             f'<line x1="{tx:.1f}" y1="{ry:.1f}" x2="{tx:.1f}" y2="{ry + rh:.1f}" '
@@ -2628,7 +2763,7 @@ def plot_track5(
             tx,
             ry + rh + 19.0,
             str(b),
-            size=10.5,
+            size=10.2,
             fill=PALETTE["muted"],
             anchor="middle",
             tag=f"t5_x2_{b}",
@@ -2637,7 +2772,7 @@ def plot_track5(
     svg.add_text(
         rx + rw / 2.0,
         ry + rh + 42.0,
-        "Prime Bit-Length (bits)",
+        "Prime Bit-Length b (log₂ scale)",
         size=11.6,
         weight="600",
         fill=PALETTE["dark"],
@@ -2651,6 +2786,13 @@ def plot_track5(
         f'stroke="{PALETTE["border"]}" stroke-width="1.1" stroke-dasharray="4,4"/>'
     )
 
+    rrect = (rx, ry, rw, rh)
+    svg.add(
+        f'<defs><clipPath id="clip_t5b_plot">'
+        f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}"/>'
+        f'</clipPath></defs>'
+    )
+    svg.add('<g clip-path="url(#clip_t5b_plot)">')
     for algo, color, marker in algo_styles:
         pts = by_algo.get(algo, [])
         for i in range(len(pts) - 1):
@@ -2665,53 +2807,58 @@ def plot_track5(
                 f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
                 f'stroke="{color}" stroke-width="2.3"{dash}/>'
             )
-        for r in pts:
+            svg.segments.append((x0, y0, x1, y1, f"t5b:{algo}"))
+        for idx_r, r in enumerate(pts):
             rat = 1.0 / float(r["speedup_vs_grh"])
             px, py = sx2(float(r["bits"])), sy2(math.log10(rat))
+            svg.record_point(px, py, rrect, f"t5b:{algo}[{idx_r}]")
             draw_marker(svg, px, py, color, marker)
+    svg.add("</g>")
 
-    # Non-overlapping Panel B annotations
+    aks128_slowdown = 1.0 / float(aks_rows[-1]["speedup_vs_grh"]) if aks_rows else 0.0
+    td_last_slowdown = 1.0 / float(td_last["speedup_vs_grh"])
+    mr_last_speedup = float(mr_last["speedup_vs_grh"])
     svg.add_text(
-        1288.0,
-        132.0,
-        "1.87e9x slower (r = 16,333)",
-        size=10.2,
-        weight="600",
-        fill=PALETTE["vermilion"],
-        anchor="end",
-        tag="t5_pb_aks128",
-    )
-    svg.add_text(
-        766.0,
-        257.0,
-        "24b: 3.12e6x (r = 569)",
+        sx2(float(aks_rows[-1]["bits"])) + 10.0,
+        sy2(math.log10(aks128_slowdown)) + 4.0,
+        f"AKS {aks_rows[-1]['bits']}b: {aks128_slowdown:.2e}× slower",
         size=10.0,
         weight="600",
         fill=PALETTE["vermilion"],
-        tag="t5_pb_aks24",
+        tag="callout_t5_pb_aks128",
     )
     svg.add_text(
-        952.0,
-        290.0,
-        "64b: 3.30e4x",
-        size=10.0,
+        sx2(float(td_last_b)) + 8.0,
+        sy2(math.log10(td_last_slowdown)) + 4.0,
+        f"TD {td_last_b}b: {td_last_slowdown:.2e}×",
+        size=9.8,
         weight="600",
         fill=PALETTE["orange"],
-        anchor="end",
-        tag="t5_pb_td64",
+        tag="callout_t5_pb_td64",
     )
+    if has_aprcl and max_b >= 1024:
+        svg.add_text(
+            sx2(float(max_b)) - 8.0,
+            sy2(math.log10(1.0 / apr_sp_max)) + 17.0,
+            f"APR-CL {max_b}b: {apr_sp_max:.2f}× faster than GRH",
+            size=9.8,
+            weight="600",
+            fill=PALETTE["purple"],
+            anchor="end",
+            tag="callout_t5_pb_apr1024",
+        )
     svg.add_text(
-        980.0,
-        506.0,
-        "45.7x faster at 64b",
-        size=10.0,
+        sx2(float(mr_last_b)) + 8.0,
+        sy2(math.log10(1.0 / mr_last_speedup)) + 4.0,
+        f"Sinclair7 {mr_last_b}b: {mr_last_speedup:.1f}× faster",
+        size=9.8,
         weight="600",
         fill=PALETTE["green"],
-        tag="t5_pb_mr64",
+        tag="callout_t5_pb_mr64",
     )
 
-    # Summary box in Panel B's empty right-middle band (x in [1032, 1306], y in [224, 316])
-    bx, by, bw, bh = 1032.0, 224.0, 274.0, 92.0
+    # Summary box in Panel B's open upper-right quadrant (x >= 256b, below AKS 128b label)
+    bx, by, bw, bh = 1024.0, 174.0, 282.0, 92.0
     svg.add(
         f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw:.1f}" height="{bh:.1f}" '
         f'fill="#FFFFFF" fill-opacity="0.95" stroke="{PALETTE["border"]}" stroke-width="1" rx="4"/>'
@@ -2720,50 +2867,57 @@ def plot_track5(
     svg.add_text(
         bx + 12.0,
         by + 19.0,
-        "AKS Polynomial Scaling (24–128b)",
-        size=10.6,
+        "AKS & APR-CL Scaling Summary",
+        size=10.5,
         weight="700",
         fill=PALETTE["dark"],
         tag="t5_aks_box_item",
     )
+    r_first_aks = int(aks_rows[0]["aks_r"])
+    r_last_aks = int(aks_rows[-1]["aks_r"])
     svg.add_text(
         bx + 12.0,
         by + 39.0,
-        f"Order r: 569 -> 16,333 (alpha = {alpha_r:.2f})",
-        size=10.0,
+        f"AKS order r: {r_first_aks:,} → {r_last_aks:,} (α = {alpha_r:.2f})",
+        size=9.8,
         fill=PALETTE["slate"],
         tag="t5_aks_box_item",
     )
     svg.add_text(
         bx + 12.0,
         by + 59.0,
-        "Round cost: 19.2 ms -> 254.7 s",
-        size=10.0,
+        f"AKS OLS ({aks_rows[0]['bits']}–{aks_rows[-1]['bits']}b): α = {alpha_aks:.2f} (R² = {r2_aks:.3f})",
+        size=9.8,
         fill=PALETTE["slate"],
         tag="t5_aks_box_item",
+    )
+    cross_lbl = (
+        f"APR-CL vs GRH crossover: ~{round(cross_bits)}b ({apr_sp128:.2f}× at 128b)"
+        if cross_bits is not None
+        else "APR-CL vs GRH comparison"
     )
     svg.add_text(
         bx + 12.0,
         by + 79.0,
-        f"Total OLS: alpha = {alpha_aks:.2f} (R^2 = {r2_aks:.3f})",
-        size=10.0,
-        fill=PALETTE["slate"],
+        cross_lbl,
+        size=9.8,
+        fill=PALETTE["purple"],
         tag="t5_aks_box_item",
     )
 
     right_leg = [
         ("AKS / Miller-GRH", PALETTE["vermilion"], "", "diamond"),
         ("Trial Div / Miller-GRH", PALETTE["orange"], "", "triangle"),
-        ("Miller-GRH (1x baseline)", PALETTE["blue"], "", "circle"),
-        ("MR-Sinclair7 / Miller-GRH", PALETTE["green"], "", "square"),
+        ("Miller-GRH (1× baseline)", PALETTE["blue"], "", "circle"),
+        ("APR-CL / Miller-GRH", PALETTE["purple"], "", "square"),
+        ("MR-Sinclair7 / Miller-GRH", PALETTE["green"], "", "diamond"),
     ]
-    draw_legend(svg, 1060.0, 336.0, right_leg, box_w=246.0, tag="leg_t5_right")
+    draw_legend(svg, 1050.0, 280.0, right_leg, box_w=256.0, tag="leg_t5_right")
 
-    # Footer
     svg.add_text(
         680.0,
         604.0,
-        "Solid: measured median latency (with IQR whiskers)  |  Dashed: polynomial-round projection (AKS >= 40b) & sqrt(n) projection (Trial Div 64b)",
+        "Solid: measured median latency (with IQR whiskers)  |  Dashed: polynomial-round projection (AKS ≥ 40b) & √n projection (Trial Div 64b)",
         size=10.2,
         fill=PALETTE["muted"],
         anchor="middle",
@@ -2771,7 +2925,6 @@ def plot_track5(
     )
 
     svg.save(out_dir / "track5_deterministic_comparison.svg", strict=strict)
-    aks128_slowdown = 1.0 / float(aks_rows[-1]["speedup_vs_grh"]) if aks_rows else 0.0
     return alpha_r, alpha_aks, r2_aks, aks128_slowdown
 
 

@@ -8,8 +8,14 @@
 #include <cstdint>
 #include <gmpxx.h>
 #include <limits>
+#include <numbers>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
+
+extern "C" {
+#include "mpz_aprcl.h"
+}
 
 namespace primality {
 
@@ -139,6 +145,17 @@ namespace detail {
     return exp_offset + std::log2(static_cast<long double>(mant64));
 }
 
+/// Certified upper bound `log2_hi >= log2(n)` derived from `ln_mpz_interval(n)`.
+/// Avoids 53-bit `long double` precision loss when computing conservative AKS bounds.
+[[nodiscard]] inline long double aks_log2_upper_mpz_ld(const mpz_class& n) {
+    constexpr long double kEps = std::numeric_limits<long double>::epsilon();
+    constexpr long double kLn2Lo =
+        std::numbers::ln2_v<long double> * (1.0L - 4.0L * kEps);
+    const long double ln_hi = ln_mpz_interval(n).hi;
+    return std::nextafter(ln_hi / kLn2Lo,
+                          std::numeric_limits<long double>::infinity());
+}
+
 /// Euler's totient `phi(r)` via `O(sqrt(r))` factorization.
 [[nodiscard]] constexpr uint64_t aks_euler_totient_u64(uint64_t r) noexcept {
     if (r <= 1ULL) {
@@ -237,15 +254,18 @@ inline void aks_poly_mul_linear_mod(std::vector<mpz_class>& poly,
     const uint64_t exact_exp =
         is_pow2 ? static_cast<uint64_t>(mpz_sizeinbase(n.get_mpz_t(), 2) - 1U)
                 : 0ULL;
-    const long double lg2 =
+    constexpr long double kInf = std::numeric_limits<long double>::infinity();
+    const long double lg2_hi =
         is_pow2 ? static_cast<long double>(exact_exp)
-                : detail::aks_log2_mpz_ld(n);
+                : detail::aks_log2_upper_mpz_ld(n);
 
     // `ord_r(n) > (log2 n)^2` iff `n^k != 1 (mod r)` for all `1 <= k <= max_k`.
-    // When `n` is not a power of 2, `(log2 n)^2` is transcendental by Gelfond-Schneider.
+    // When `n` is not a power of 2, `(log2 n)^2` is transcendental by Gelfond-Schneider;
+    // outward upward rounding via `ln_mpz_interval` prevents 53-bit `long double` underestimation.
     const uint64_t max_k =
         is_pow2 ? (exact_exp * exact_exp)
-                : static_cast<uint64_t>(std::floor(lg2 * lg2));
+                : static_cast<uint64_t>(
+                      std::floor(std::nextafter(lg2_hi * lg2_hi, kInf)));
 
     // Since `ord_r(n) <= phi(r) <= r - 1`, any `r <= max_k + 1` cannot satisfy `ord_r(n) > max_k`.
     for (uint64_t r = max_k + 2ULL;; ++r) {
@@ -266,19 +286,25 @@ inline void aks_poly_mul_linear_mod(std::vector<mpz_class>& poly,
         }
         if (order_exceeds) {
             const uint64_t phi_r = detail::aks_euler_totient_u64(r);
+            const long double phi_hi =
+                std::nextafter(static_cast<long double>(phi_r), kInf);
+            const long double sqrt_phi_hi =
+                std::nextafter(std::sqrt(phi_hi), kInf);
             const uint64_t l_max =
                 is_pow2
                     ? detail::aks_isqrt_u128(static_cast<u128>(phi_r) *
                                              exact_exp * exact_exp)
-                    : static_cast<uint64_t>(std::floor(
-                          std::sqrt(static_cast<long double>(phi_r)) * lg2));
+                    : static_cast<uint64_t>(
+                          std::floor(std::nextafter(sqrt_phi_hi * lg2_hi, kInf)));
             return AksParams{r, phi_r, l_max};
         }
     }
 }
 
 /// Evaluates one AKS polynomial round: tests `(X + a)^n == X^n + a` in `(Z/nZ)[X]/(X^r - 1)`
-/// using a `std::vector<mpz_class>` coefficient representation.
+/// using a `std::vector<mpz_class>` coefficient representation across all bit-widths
+/// (benefiting from GMP's single-limb `mpn_addmul_1` fast path when `n < 2^64` and transitioning
+/// to multi-limb arithmetic when `n >= 2^64`).
 [[nodiscard]] inline bool aks_check_poly_round(const mpz_class& n, uint64_t r,
                                                uint64_t a) {
     if (n < 2 || r == 0ULL) {
@@ -368,6 +394,51 @@ inline void aks_poly_mul_linear_mod(std::vector<mpz_class>& poly,
     }
     // Step 6: Output PRIME.
     return true;
+}
+
+// ============================================================================
+// 3. Adleman-Pomerance-Rumely -- Cohen-Lenstra (APR-CL) Unconditional Prover
+// ============================================================================
+
+/// Unconditional deterministic primality proof via cyclotomic-field Jacobi sums
+/// (Adleman-Pomerance-Rumely 1983; Cohen-Lenstra 1984/1987, implemented in C/GMP
+/// by David Cleaver's `mpz_aprcl` v1.2, dynamically linked under LGPLv3).
+///
+/// Asymptotic bit complexity: `(ln n)^{O(ln ln ln n)}` (effectively quasi-polynomial
+/// with small practical exponent across `24..16,384` bits).
+///
+/// Guarantees:
+///   - Unconditionally proves primality (`APRTCLE_PRIME`) or compositeness (`APRTCLE_COMPOSITE`)
+///     up to the precomputed table bound `S^2 ≈ 5.58 * 10^{6021}` (~6,022 decimal digits;
+///     `floor(log10(S^2)) + 1 = 6022`, 20,003.8 bits; upstream also enforces an outer
+///     7,000-digit BPSW fallback guard) with zero probabilistic fallback.
+///   - Throws `std::domain_error` if `mpz_aprcl` ever returns `APRTCLE_PRP` or `APRTCLE_ERROR`
+///     above its precomputed Jacobi-sum table limit, so a probable-prime verdict is never
+///     silently reported as an unconditional proof.
+///   - Note: Upstream `mpz_aprcl` uses file-scope static GMP workspace variables and is
+///     therefore intended for single-threaded invocation.
+[[nodiscard]] inline bool is_prime_aprcl(const mpz_class& n) {
+    if (n < 2) {
+        return false;
+    }
+    mpz_class tmp(n);
+    const int verdict = ::mpz_aprcl(tmp.get_mpz_t());
+    if (verdict == APRTCLE_PRIME) {
+        return true;
+    }
+    if (verdict == APRTCLE_COMPOSITE) {
+        return false;
+    }
+    throw std::domain_error(
+        "is_prime_aprcl: input exceeds unconditional APR-CL proof table");
+}
+
+/// LLP64-safe `uint64_t` convenience overload for `is_prime_aprcl`.
+[[nodiscard]] inline bool is_prime_aprcl_u64(uint64_t n) {
+    if (n < 2ULL) {
+        return false;
+    }
+    return is_prime_aprcl(detail::aks_u64_to_mpz(n));
 }
 
 }  // namespace primality

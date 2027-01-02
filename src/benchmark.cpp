@@ -204,20 +204,30 @@ template <typename Fn>
     };
 
     TimingStats st = run_trials();
-    if (trials >= 2U && st.median_ms > 0.0 &&
-        (st.iqr_ms / st.median_ms) > 0.10) {
-        const double orig_rel = st.iqr_ms / st.median_ms;
-        std::cerr << "[WARN] high IQR (" << std::fixed << std::setprecision(2)
-                  << (orig_rel * 100.0) << "%, median=" << st.median_ms
-                  << " ms, iqr=" << st.iqr_ms
-                  << " ms, inner_reps=" << inner_reps
-                  << ") — re-measuring once\n"
-                  << std::flush;
-        const TimingStats retry = run_trials();
-        const double retry_rel =
-            (retry.median_ms > 0.0) ? (retry.iqr_ms / retry.median_ms) : 1.0;
-        if (retry_rel < orig_rel) {
-            st = retry;
+    auto rel_iqr = [](const TimingStats& s) {
+        return (s.median_ms > 0.0) ? (s.iqr_ms / s.median_ms) : 1e300;
+    };
+    double best_rel = rel_iqr(st);
+    constexpr size_t kMaxRetries = 3U;
+    if (trials >= 2U && st.median_ms > 0.0 && best_rel > 0.10) {
+        size_t retries_done = 0U;
+        for (size_t attempt = 0U; attempt < kMaxRetries && best_rel > 0.10;
+             ++attempt) {
+            ++retries_done;
+            const TimingStats retry = run_trials();
+            const double retry_rel = rel_iqr(retry);
+            if (retry_rel < best_rel) {
+                st = retry;
+                best_rel = retry_rel;
+            }
+        }
+        if (best_rel > 0.10) {
+            std::cerr << "[WARN] high IQR persists after " << retries_done
+                      << " retries (" << std::fixed << std::setprecision(2)
+                      << (best_rel * 100.0) << "%, median=" << st.median_ms
+                      << " ms, iqr=" << st.iqr_ms
+                      << " ms, inner_reps=" << inner_reps << ")\n"
+                      << std::flush;
         }
     }
     return st;
@@ -1061,7 +1071,28 @@ void run_track3_bigint(const BenchOptions& opts) {
                 (cat.is_prime_cat && tier.bits >= 1024U) ? 2U : n_trials,
                 grh_warm);
 
-            // 5. Miller-GRH LLS (per-call sieve) — proves sieve cost is negligible vs powm.
+            // 5. Miller-GRH LLS with packed small-prime pre-filter (`3 <= p <= 1009`)
+            //    to isolate the trial-division effect on random odd composites vs GMP_BPSW.
+            const size_t pf_n =
+                (cat.is_prime_cat && tier.bits >= 1024U) ? 1U : data.size();
+            const uint64_t pf_exp =
+                cat.is_prime_cat ? static_cast<uint64_t>(pf_n) : 0ULL;
+            const double ms_lls_pf = run_and_log(
+                "MillerGRH_LLS_PreFilter",
+                [&]() {
+                    uint64_t c = 0ULL;
+                    for (size_t i = 0U; i < pf_n; ++i) {
+                        c += static_cast<uint64_t>(
+                            is_prime_miller_grh_prefiltered(
+                                data[i], GRHBound::LLS, table));
+                    }
+                    return c;
+                },
+                pf_n, pf_exp,
+                (cat.is_prime_cat && tier.bits >= 1024U) ? 2U : n_trials,
+                grh_warm);
+
+            // 6. Miller-GRH LLS (per-call sieve) — proves sieve cost is negligible vs powm.
             if (cat.is_prime_cat || tier.bits <= 512U) {
                 const size_t pc_n =
                     (cat.is_prime_cat && tier.bits >= 1024U)
@@ -1124,6 +1155,7 @@ void run_track3_bigint(const BenchOptions& opts) {
                       << std::setprecision(4) << "MR20=" << ms_mr20
                       << " ms | MR40=" << ms_mr40 << " ms | BPSW=" << ms_bpsw
                       << " ms | GRH-LLS=" << ms_lls
+                      << " ms | GRH-PF=" << ms_lls_pf
                       << " ms | GRH-Bach=" << ms_bach
                       << " ms | bases(avg/max)=" << std::setprecision(1)
                       << ws.mean_bases << "/" << ws.max_bases << "\n"
@@ -1212,7 +1244,8 @@ void run_track4a_scaling(const BenchOptions& opts) {
         const uint64_t lls_b = grh_bound_mpz(primes[0], GRHBound::LLS);
         const size_t pi_b = table.count_up_to(lls_b);
 
-        const size_t warm = (pt.bits >= 1024U && pt.bits != 1536U) ? 0U : 1U;
+        // Match `1024-bit` warmup (`1`) with `1536-bit` and smaller tiers for symmetry.
+        const size_t warm = (pt.bits > 1536U) ? 0U : 1U;
         const TimingStats grh_st = measure_batch(
             [&]() {
                 uint64_t c = 0ULL;
@@ -1400,7 +1433,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
     vl_csv << "bits,category,dataset_size,algorithm,median_ms,ms_per_item,"
               "lls_bound,prime_bases_piB,per_base_us,projected_grh_prime_sec,"
               "local_mul_gamma,local_projected_grh_alpha,lls_mean_bases,"
-              "measurement_type\n";
+              "measurement_type,mean_ln_n\n";
     vl_csv << std::fixed << std::setprecision(6);
 
     const std::vector<unsigned int> large_bits =
@@ -1535,7 +1568,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
                << (proj_grh_sec * 1000.0) << "," << lls_b << "," << exact_pi_b
                << "," << per_base_us << "," << proj_grh_sec << "," << mul_gamma
                << "," << proj_alpha << "," << static_cast<double>(exact_pi_b)
-               << ",projected_from_sprp_base\n";
+               << ",projected_from_sprp_base," << mean_ln << "\n";
 
         // 2. Live MR_Prob_k20, MR_Prob_k40, and live MillerGRH_LLS on all non-primes.
         struct CatEntry {
@@ -1577,7 +1610,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
                    << ",MR_Prob_k20," << mr20_st.median_ms << "," << mr20_per
                    << "," << lls_b << "," << exact_pi_b << "," << per_base_us
                    << "," << proj_grh_sec << "," << mul_gamma << ","
-                   << proj_alpha << ",0.0,measured\n";
+                   << proj_alpha << ",0.0,measured," << mean_ln << "\n";
 
             MpzRng rng_mr40(97000ULL + bits);
             const TimingStats mr40_st = measure_batch(
@@ -1596,7 +1629,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
                    << ",MR_Prob_k40," << mr40_st.median_ms << "," << mr40_per
                    << "," << lls_b << "," << exact_pi_b << "," << per_base_us
                    << "," << proj_grh_sec << "," << mul_gamma << ","
-                   << proj_alpha << ",0.0,measured\n";
+                   << proj_alpha << ",0.0,measured," << mean_ln << "\n";
 
             double grh_per = -1.0;
             double mean_b = 0.0;
@@ -1620,7 +1653,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
                        << grh_per << "," << lls_b << "," << exact_pi_b << ","
                        << per_base_us << "," << proj_grh_sec << ","
                        << mul_gamma << "," << proj_alpha << "," << mean_b
-                       << ",measured\n";
+                       << ",measured," << mean_ln << "\n";
             }
 
             std::cout << "     [" << std::setw(12) << cat.name << "] "
@@ -1645,8 +1678,8 @@ void run_track4b_very_large(const BenchOptions& opts) {
 }
 
 // ============================================================================
-// Track 5: Deterministic Primality Comparison (Miller-GRH vs Sinclair7 vs
-//          O(sqrt(n)) Trial Division vs Unconditional AKS 2004, 24..128-bit)
+// Track 5: Deterministic Primality Comparison (Miller-GRH vs APR-CL vs
+//          Sinclair7 vs O(sqrt(n)) Trial Division vs AKS 2004, 24..1024-bit)
 // ============================================================================
 
 /// Calibrates 64-bit `6k +/- 1` trial division throughput over exactly 1,000,000
@@ -1664,7 +1697,7 @@ void run_track4b_very_large(const BenchOptions& opts) {
 
 void run_track5_deterministic(const Options& opts) {
     std::cout << "\n[Track 5] Deterministic Primality Comparison "
-                 "(24..128-bit: Miller-GRH vs Sinclair7 vs TrialDiv vs AKS)\n"
+                 "(24..1024-bit: Miller-GRH vs APR-CL vs Sinclair7 vs TrialDiv vs AKS)\n"
               << std::flush;
 
     const std::filesystem::path csv_path =
@@ -1726,12 +1759,12 @@ void run_track5_deterministic(const Options& opts) {
         return out;
     };
 
-    // For 128-bit inputs, LLS bound `floor((ln n)^2) < 8,000`.
-    const PrimeTable prime_table(20'000ULL);
+    // For 1024-bit inputs, LLS bound `floor((ln n)^2) <= 503,791 < 600,000`.
+    const PrimeTable prime_table(600'000ULL);
     const size_t num_primes = opts.quick_mode ? 3U : 4U;
     const size_t fast_trials = opts.quick_mode ? 5U : 7U;
-    const std::vector<unsigned int> bit_ladder = {24U, 32U, 40U, 48U,
-                                                  56U, 64U, 96U, 128U};
+    const std::vector<unsigned int> bit_ladder = {
+        24U, 32U, 40U, 48U, 56U, 64U, 96U, 128U, 256U, 512U, 1024U};
 
     for (unsigned int bits : bit_ladder) {
         const std::vector<mpz_class> primes_mpz =
@@ -1745,7 +1778,20 @@ void run_track5_deterministic(const Options& opts) {
             }
         }
 
-        // 1. MillerGRH_LLS_Table (`24..128`-bit measured)
+        // 1. MillerGRH_LLS_Table (`24..1024`-bit measured)
+        const size_t grh_n =
+            (bits >= 1024U)
+                ? 1U
+                : ((bits >= 512U) ? (opts.quick_mode ? 1U : 2U) : num_primes);
+        const size_t grh_trials =
+            (bits >= 1024U)
+                ? (opts.quick_mode ? 1U : 3U)
+                : ((bits >= 512U) ? (opts.quick_mode ? 2U : 3U)
+                                  : ((bits >= 256U)
+                                         ? (opts.quick_mode ? 3U : 5U)
+                                         : fast_trials));
+        const size_t grh_warmups = (bits >= 1024U) ? 0U : 1U;
+
         TimingStats grh_st;
         if (bits <= 64U) {
             grh_st = measure_batch(
@@ -1759,29 +1805,48 @@ void run_track5_deterministic(const Options& opts) {
                     }
                     return hits;
                 },
-                primes_u64.size(), fast_trials);
+                primes_u64.size(), grh_trials, grh_warmups);
         } else {
             grh_st = measure_batch(
                 [&]() -> uint64_t {
                     uint64_t hits = 0ULL;
-                    for (const mpz_class& p : primes_mpz) {
-                        hits += is_prime_miller_grh(p, GRHBound::LLS,
-                                                    prime_table)
+                    for (size_t idx = 0U; idx < grh_n; ++idx) {
+                        hits += is_prime_miller_grh(primes_mpz[idx],
+                                                    GRHBound::LLS, prime_table)
                                     ? 1ULL
                                     : 0ULL;
                     }
                     return hits;
                 },
-                primes_mpz.size(), fast_trials);
+                grh_n, grh_trials, grh_warmups);
         }
         const double grh_med =
-            grh_st.median_ms / static_cast<double>(num_primes);
+            grh_st.median_ms / static_cast<double>(grh_n);
         const double grh_iqr =
-            grh_st.iqr_ms / static_cast<double>(num_primes);
+            grh_st.iqr_ms / static_cast<double>(grh_n);
         write_row(bits, "MillerGRH_LLS_Table", "measured", grh_med, grh_iqr,
                   0ULL, 0ULL, 0.0, 1.0);
 
-        // 2. MR_Sinclair7 (`24..64`-bit measured)
+        // 2. APR_CL (`24..1024`-bit unconditional Jacobi-sum proof via mpz_aprcl)
+        const size_t apr_trials =
+            (bits >= 1024U) ? (opts.quick_mode ? 2U : 5U) : fast_trials;
+        const TimingStats apr_st = measure_batch(
+            [&]() -> uint64_t {
+                uint64_t hits = 0ULL;
+                for (const mpz_class& p : primes_mpz) {
+                    hits += is_prime_aprcl(p) ? 1ULL : 0ULL;
+                }
+                return hits;
+            },
+            primes_mpz.size(), apr_trials);
+        const double apr_med =
+            apr_st.median_ms / static_cast<double>(num_primes);
+        const double apr_iqr =
+            apr_st.iqr_ms / static_cast<double>(num_primes);
+        write_row(bits, "APR_CL", "measured", apr_med, apr_iqr, 0ULL, 0ULL, 0.0,
+                  grh_med / apr_med);
+
+        // 3. MR_Sinclair7 (`24..64`-bit measured)
         if (bits <= 64U) {
             const TimingStats mr_st = measure_batch(
                 [&]() -> uint64_t {
@@ -1802,7 +1867,7 @@ void run_track5_deterministic(const Options& opts) {
                       0ULL, 0.0, grh_med / mr_med);
         }
 
-        // 3. Trial_Division (`24..56`-bit measured; `64`-bit projected from 1e6 divisors * (sqrt(n)/3))
+        // 4. Trial_Division (`24..56`-bit measured; `64`-bit projected from 1e6 divisors * (sqrt(n)/3))
         if (bits <= 56U) {
             const size_t td_trials =
                 (bits == 56U) ? (opts.quick_mode ? 1U : 3U) : fast_trials;
@@ -1852,93 +1917,106 @@ void run_track5_deterministic(const Options& opts) {
                       0ULL, 0ULL, 0.0, grh_med / td_med);
         }
 
-        // 4. AKS (`24..32`-bit full measured; `40..128`-bit projected_from_poly_round)
-        struct PrimeAksEntry {
-            mpz_class prime;
-            AksParams params;
-        };
-        std::vector<PrimeAksEntry> aks_entries;
-        aks_entries.reserve(num_primes);
-        for (const mpz_class& p : primes_mpz) {
-            aks_entries.push_back(PrimeAksEntry{p, aks_find_r(p)});
-        }
-        std::sort(aks_entries.begin(), aks_entries.end(),
-                  [](const PrimeAksEntry& lhs, const PrimeAksEntry& rhs) {
-                      return (lhs.params.r != rhs.params.r)
-                                 ? (lhs.params.r < rhs.params.r)
-                                 : (lhs.params.l_max < rhs.params.l_max);
-                  });
-        const PrimeAksEntry& rep = aks_entries[aks_entries.size() / 2U];
-
-        if (bits <= 32U) {
-            std::vector<double> aks_samples;
-            const size_t max_full_runs =
-                (bits == 24U) ? (opts.quick_mode ? 2U : 3U)
-                              : (opts.quick_mode ? 1U : 2U);
-            for (size_t idx = 0U;
-                 idx < std::min(max_full_runs, aks_entries.size()); ++idx) {
-                const auto t0 = Clock::now();
-                const bool ok = is_prime_aks(aks_entries[idx].prime);
-                const auto t1 = Clock::now();
-                do_not_optimize(ok);
-                if (!ok) {
-                    throw std::runtime_error(
-                        "AKS failed on known prime in Track 5");
-                }
-                const double elapsed_ms =
-                    std::chrono::duration<double, std::milli>(t1 - t0).count();
-                aks_samples.push_back(elapsed_ms);
-                if (bits == 32U && elapsed_ms > 28'000.0) {
-                    break;
-                }
+        // 5. AKS (`24..32`-bit full measured; `40..128`-bit projected_from_poly_round)
+        if (bits <= 128U) {
+            struct PrimeAksEntry {
+                mpz_class prime;
+                AksParams params;
+            };
+            std::vector<PrimeAksEntry> aks_entries;
+            aks_entries.reserve(num_primes);
+            for (const mpz_class& p : primes_mpz) {
+                aks_entries.push_back(PrimeAksEntry{p, aks_find_r(p)});
             }
-            const TimingStats aks_st = compute_stats(std::move(aks_samples));
-            const double per_round =
-                (rep.params.l_max > 0ULL)
-                    ? (aks_st.median_ms /
-                       static_cast<double>(rep.params.l_max))
-                    : 0.0;
-            write_row(bits, "AKS", "measured", aks_st.median_ms, aks_st.iqr_ms,
-                      rep.params.r, rep.params.l_max, per_round,
-                      grh_med / aks_st.median_ms);
+            std::sort(aks_entries.begin(), aks_entries.end(),
+                      [](const PrimeAksEntry& lhs, const PrimeAksEntry& rhs) {
+                          return (lhs.params.r != rhs.params.r)
+                                     ? (lhs.params.r < rhs.params.r)
+                                     : (lhs.params.l_max < rhs.params.l_max);
+                      });
+            const PrimeAksEntry& rep = aks_entries[aks_entries.size() / 2U];
+
+            if (bits <= 32U) {
+                std::vector<double> aks_samples;
+                const size_t max_full_runs =
+                    (bits == 24U) ? (opts.quick_mode ? 2U : 3U)
+                                  : (opts.quick_mode ? 1U : 2U);
+                aks_samples.reserve(max_full_runs);
+                for (size_t run = 0U; run < max_full_runs; ++run) {
+                    const auto t0 = Clock::now();
+                    const bool ok = is_prime_aks(rep.prime);
+                    const auto t1 = Clock::now();
+                    do_not_optimize(ok);
+                    if (!ok) {
+                        throw std::runtime_error(
+                            "AKS failed on known prime in Track 5");
+                    }
+                    const double elapsed_ms =
+                        std::chrono::duration<double, std::milli>(t1 - t0)
+                            .count();
+                    aks_samples.push_back(elapsed_ms);
+                    if (bits == 32U && elapsed_ms > 28'000.0) {
+                        break;
+                    }
+                }
+                const TimingStats aks_st =
+                    compute_stats(std::move(aks_samples));
+                const double per_round =
+                    (rep.params.l_max > 0ULL)
+                        ? (aks_st.median_ms /
+                           static_cast<double>(rep.params.l_max))
+                        : 0.0;
+                write_row(bits, "AKS", "measured", aks_st.median_ms,
+                          aks_st.iqr_ms, rep.params.r, rep.params.l_max,
+                          per_round, grh_med / aks_st.median_ms);
+            } else {
+                const size_t target_rounds =
+                    (bits >= 128U) ? (opts.quick_mode ? 1U : 2U)
+                                   : (opts.quick_mode ? 1U : 3U);
+                std::vector<double> round_samples;
+                round_samples.reserve(target_rounds);
+                for (uint64_t a = 1ULL; a <= target_rounds; ++a) {
+                    const auto t0 = Clock::now();
+                    const bool ok =
+                        aks_check_poly_round(rep.prime, rep.params.r, a);
+                    const auto t1 = Clock::now();
+                    do_not_optimize(ok);
+                    if (!ok) {
+                        throw std::runtime_error(
+                            "AKS polynomial round failed on known prime in Track 5");
+                    }
+                    const double r_ms =
+                        std::chrono::duration<double, std::milli>(t1 - t0)
+                            .count();
+                    round_samples.push_back(r_ms);
+                    if (bits >= 96U && r_ms > 20'000.0) {
+                        break;
+                    }
+                }
+                const TimingStats rnd_st =
+                    compute_stats(std::move(round_samples));
+                const double aks_med =
+                    rnd_st.median_ms * static_cast<double>(rep.params.l_max);
+                const double aks_iqr =
+                    rnd_st.iqr_ms * static_cast<double>(rep.params.l_max);
+                write_row(bits, "AKS", "projected_from_poly_round", aks_med,
+                          aks_iqr, rep.params.r, rep.params.l_max,
+                          rnd_st.median_ms, grh_med / aks_med);
+            }
+
+            std::cout << "  [" << std::setw(4) << bits
+                      << "-bit] GRH_LLS=" << std::setprecision(4) << grh_med
+                      << " ms | APR_CL=" << apr_med << " ms | AKS(r="
+                      << rep.params.r << ", l_max=" << rep.params.l_max
+                      << ")\n"
+                      << std::flush;
         } else {
-            const size_t target_rounds =
-                (bits >= 128U) ? (opts.quick_mode ? 1U : 2U)
-                               : (opts.quick_mode ? 1U : 3U);
-            std::vector<double> round_samples;
-            round_samples.reserve(target_rounds);
-            for (uint64_t a = 1ULL; a <= target_rounds; ++a) {
-                const auto t0 = Clock::now();
-                const bool ok =
-                    aks_check_poly_round(rep.prime, rep.params.r, a);
-                const auto t1 = Clock::now();
-                do_not_optimize(ok);
-                if (!ok) {
-                    throw std::runtime_error(
-                        "AKS polynomial round failed on known prime in Track 5");
-                }
-                const double r_ms =
-                    std::chrono::duration<double, std::milli>(t1 - t0).count();
-                round_samples.push_back(r_ms);
-                if (bits >= 96U && r_ms > 20'000.0) {
-                    break;
-                }
-            }
-            const TimingStats rnd_st = compute_stats(std::move(round_samples));
-            const double aks_med =
-                rnd_st.median_ms * static_cast<double>(rep.params.l_max);
-            const double aks_iqr =
-                rnd_st.iqr_ms * static_cast<double>(rep.params.l_max);
-            write_row(bits, "AKS", "projected_from_poly_round", aks_med,
-                      aks_iqr, rep.params.r, rep.params.l_max,
-                      rnd_st.median_ms, grh_med / aks_med);
+            std::cout << "  [" << std::setw(4) << bits
+                      << "-bit] GRH_LLS=" << std::setprecision(4) << grh_med
+                      << " ms | APR_CL=" << apr_med << " ms (GRH/APR="
+                      << std::setprecision(2) << (grh_med / apr_med) << "x)\n"
+                      << std::flush;
         }
-
-        std::cout << "  [" << std::setw(3) << bits
-                  << "-bit] GRH_LLS=" << std::setprecision(4) << grh_med
-                  << " ms | AKS(r=" << rep.params.r
-                  << ", l_max=" << rep.params.l_max << ")\n"
-                  << std::flush;
     }
 
     std::cout << "  Saved: " << csv_path.string() << "\n" << std::flush;

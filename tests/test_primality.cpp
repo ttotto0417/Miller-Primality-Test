@@ -624,25 +624,29 @@ void test_exhaustive_1e6() {
         REQUIRE(is_prime_miller_grh(n, GRHBound::Bach, table) == truth);
     }
 
-    // Cross-validate AllIntegers, per-call sieve (Bach & LLS), and Miller 1976 on [0, 10,000].
+    // Cross-validate AllIntegers, per-call sieve (Bach & LLS), prefiltered GRH, and Miller 1976 on [0, 10,000].
     for (uint64_t n = 0; n <= 10'000ULL; ++n) {
         const bool truth = sieve.is_prime_unchecked(n);
         REQUIRE(is_prime_miller_grh(n, GRHBound::LLS, BaseMode::AllIntegers) == truth);
         REQUIRE(is_prime_miller_grh(n, GRHBound::LLS, BaseMode::PrimesOnly) == truth);
         REQUIRE(is_prime_miller_grh(n, GRHBound::Bach, BaseMode::PrimesOnly) == truth);
+        REQUIRE(is_prime_miller_grh_prefiltered(n, GRHBound::LLS, table) == truth);
+        REQUIRE(is_prime_miller_grh_prefiltered(n, GRHBound::Bach, table) == truth);
         REQUIRE(is_prime_miller_original_1976_u64(n, GRHBound::LLS, table) == truth);
         if (n <= 3'050ULL) {
             REQUIRE(is_prime_miller_grh(n, GRHBound::Bach, BaseMode::AllIntegers) == truth);
         }
     }
 
-    // Cross-validate ALL mpz_class overloads (including Miller 1976 mpz) across [0, 3,050].
+    // Cross-validate ALL mpz_class overloads (including prefiltered & Miller 1976 mpz) across [0, 3,050].
     MpzRng rng(42);
     for (uint64_t n = 0; n <= 3'050ULL; ++n) {
         const bool truth = sieve.is_prime_unchecked(n);
         const mpz_class m = mpz_from_u64(n);
         REQUIRE(is_prime_miller_grh(m, GRHBound::LLS, table) == truth);
         REQUIRE(is_prime_miller_grh(m, GRHBound::Bach, table) == truth);
+        REQUIRE(is_prime_miller_grh_prefiltered(m, GRHBound::LLS, table) == truth);
+        REQUIRE(is_prime_miller_grh_prefiltered(m, GRHBound::Bach, table) == truth);
         REQUIRE(is_prime_miller_original_1976_mpz(m, GRHBound::LLS, table) == truth);
         REQUIRE(is_prime_mr_probabilistic(m, 20, rng) == truth);
         if (n <= 400ULL || (n >= 2995ULL && n <= 3005ULL)) {
@@ -1389,7 +1393,7 @@ void test_multithreaded_concurrency() {
 namespace {
 
 void test_deterministic_baselines() {
-    std::cout << "[11/11] Deterministic Baselines (Trial Division & AKS 2004)... "
+    std::cout << "[11/11] Deterministic Baselines (Trial Division, AKS 2004, & APR-CL)... "
               << std::flush;
 
     // Boundary cases (n = 0, 1)
@@ -1397,33 +1401,46 @@ void test_deterministic_baselines() {
     REQUIRE(!primality::is_prime_trial_division_u64(1ULL));
     REQUIRE(!primality::is_prime_aks(mpz_class(0)));
     REQUIRE(!primality::is_prime_aks(mpz_class(1)));
+    REQUIRE(!primality::is_prime_aprcl(mpz_class(0)));
+    REQUIRE(!primality::is_prime_aprcl(mpz_class(1)));
+    REQUIRE(!primality::is_prime_aprcl_u64(0ULL));
+    REQUIRE(!primality::is_prime_aprcl_u64(1ULL));
 
-    // Required small & Fermat primes
-    for (uint64_t p : {2ULL, 3ULL, 5ULL, 97ULL, 1009ULL, 65537ULL}) {
+    // Required small & Fermat primes (including APR-CL special small primes 2, 3, 7, 11)
+    for (uint64_t p : std::initializer_list<uint64_t>{
+             2ULL, 3ULL, 5ULL, 7ULL, 11ULL, 13ULL, 97ULL, 1009ULL, 1013ULL, 65537ULL}) {
         const mpz_class mp = primality::detail::aks_u64_to_mpz(p);
         REQUIRE(primality::is_prime_trial_division_u64(p));
         REQUIRE(primality::is_prime_aks(mp));
+        REQUIRE(primality::is_prime_aprcl(mp));
+        REQUIRE(primality::is_prime_aprcl_u64(p));
     }
 
     // Required composites
-    for (uint64_t c : {4ULL, 9ULL, 15ULL, 221ULL}) {
+    for (uint64_t c : std::initializer_list<uint64_t>{4ULL, 9ULL, 15ULL, 221ULL, 1011ULL}) {
         const mpz_class mc = primality::detail::aks_u64_to_mpz(c);
         REQUIRE(!primality::is_prime_trial_division_u64(c));
         REQUIRE(!primality::is_prime_aks(mc));
+        REQUIRE(!primality::is_prime_aprcl(mc));
+        REQUIRE(!primality::is_prime_aprcl_u64(c));
     }
 
-    // Required perfect powers (and higher prime powers)
-    for (uint64_t pw : {121ULL, 169ULL, 343ULL, 8ULL, 27ULL, 125ULL, 65536ULL}) {
+    // Required perfect powers (and higher prime powers, including 1009^2 & 1013^2)
+    for (uint64_t pw : std::initializer_list<uint64_t>{
+             121ULL, 169ULL, 343ULL, 8ULL, 27ULL, 125ULL, 65536ULL,
+             1009ULL * 1009ULL, 1013ULL * 1013ULL}) {
         const mpz_class mpw = primality::detail::aks_u64_to_mpz(pw);
         REQUIRE(!primality::is_prime_trial_division_u64(pw));
         REQUIRE(!primality::is_prime_aks(mpw));
+        REQUIRE(!primality::is_prime_aprcl(mpw));
     }
 
     // Required Carmichael numbers (and direct polynomial witness verification)
-    for (uint64_t carm : {561ULL, 1105ULL, 1729ULL}) {
+    for (uint64_t carm : std::initializer_list<uint64_t>{561ULL, 1105ULL, 1729ULL, 41041ULL}) {
         const mpz_class mc = primality::detail::aks_u64_to_mpz(carm);
         REQUIRE(!primality::is_prime_trial_division_u64(carm));
         REQUIRE(!primality::is_prime_aks(mc));
+        REQUIRE(!primality::is_prime_aprcl(mc));
         REQUIRE(!primality::aks_check_poly_round(mc, 29ULL, 1ULL));
     }
 
@@ -1438,14 +1455,57 @@ void test_deterministic_baselines() {
     REQUIRE(primality::aks_find_r(m_semi).r < 311ULL);
     REQUIRE(!primality::is_prime_trial_division_u64(semi_step5));
     REQUIRE(!primality::is_prime_aks(m_semi));
+    REQUIRE(!primality::is_prime_aprcl(m_semi));
 
-    // Exhaustive cross-check across [0, 300] & large 64-bit trial-division boundary
+    // Exhaustive cross-check across [0, 300] (AKS & APR-CL) and [0, 2000] (APR-CL vs TD)
     for (uint64_t n = 0ULL; n <= 300ULL; ++n) {
-        REQUIRE(primality::is_prime_trial_division_u64(n) ==
-                primality::is_prime_aks(primality::detail::aks_u64_to_mpz(n)));
+        const bool truth = primality::is_prime_trial_division_u64(n);
+        const mpz_class mn = primality::detail::aks_u64_to_mpz(n);
+        REQUIRE(primality::is_prime_aks(mn) == truth);
+        REQUIRE(primality::is_prime_aprcl(mn) == truth);
+    }
+    for (uint64_t n = 301ULL; n <= 2000ULL; ++n) {
+        REQUIRE(primality::is_prime_aprcl_u64(n) ==
+                primality::is_prime_trial_division_u64(n));
     }
     REQUIRE(primality::is_prime_trial_division_u64(4294967291ULL));
     REQUIRE(!primality::is_prime_trial_division_u64(UINT64_MAX));
+    REQUIRE(primality::is_prime_aprcl_u64(4294967291ULL));
+    REQUIRE(primality::is_prime_aprcl_u64(18446744073709551557ULL));  // 2^64 - 59
+    REQUIRE(!primality::is_prime_aprcl_u64(UINT64_MAX));
+    REQUIRE(!primality::is_prime_aprcl_u64(4759123141ULL));           // Jaeschke
+    REQUIRE(!primality::is_prime_aprcl_u64(3825123056546413051ULL));  // OEIS A014233 a(9)
+
+    // Multi-precision APR-CL & Prefiltered Miller-GRH cross-check up to 1024-bit
+    const PrimeTable big_table(600'000ULL);
+    const mpz_class m127 = (mpz_class(1) << 127) - 1;  // Mersenne prime 2^127 - 1
+    REQUIRE(primality::is_prime_aprcl(m127));
+    REQUIRE(is_prime_miller_grh_prefiltered(m127, GRHBound::LLS, big_table));
+    REQUIRE(!primality::is_prime_aprcl(m127 * m127));
+    REQUIRE(!is_prime_miller_grh_prefiltered(m127 * m127, GRHBound::LLS, big_table));
+    REQUIRE(!is_prime_miller_grh_prefiltered(m127 * 1009, GRHBound::LLS, big_table));
+    REQUIRE(!is_prime_miller_grh_prefiltered(m127 * 1013, GRHBound::LLS, big_table));
+
+    for (unsigned int bits : {256U, 512U, 1024U}) {
+        mpz_class p_big, q_big;
+        mpz_nextprime(p_big.get_mpz_t(),
+                      mpz_class((mpz_class(1) << (bits - 1U)) + 12345).get_mpz_t());
+        mpz_nextprime(q_big.get_mpz_t(),
+                      mpz_class((mpz_class(1) << (bits / 2U - 1U)) + 6789).get_mpz_t());
+        const mpz_class semi_big = q_big * q_big;
+        const mpz_class mult_small = p_big * 997;
+        REQUIRE(primality::is_prime_aprcl(p_big));
+        REQUIRE(!primality::is_prime_aprcl(semi_big));
+        REQUIRE(!primality::is_prime_aprcl(mult_small));
+        REQUIRE(is_prime_miller_grh_prefiltered(p_big, GRHBound::LLS, big_table));
+        REQUIRE(!is_prime_miller_grh_prefiltered(semi_big, GRHBound::LLS, big_table));
+        REQUIRE(!is_prime_miller_grh_prefiltered(mult_small, GRHBound::LLS, big_table));
+    }
+
+    const mpz_class arn_1024 =
+        construct_arnault_sprp({2, 3, 5, 7, 11, 13, 17, 19, 23, 29}, 340U);
+    REQUIRE(!primality::is_prime_aprcl(arn_1024));
+    REQUIRE(!is_prime_miller_grh_prefiltered(arn_1024, GRHBound::LLS, big_table));
 
     std::cout << "PASSED\n";
 }

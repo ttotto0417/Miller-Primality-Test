@@ -55,7 +55,7 @@ $n$이 Prime Number라면 방정식 $x^2 \equiv 1 \pmod n$의 해는 오직 $x \
 ```mermaid
 flowchart TD
     A["입력: 홀수 정수 n >= 3"] --> B["n - 1 = 2^s * d 분해 (d는 홀수)"]
-    B --> C["GRH Bound 계산: B = floor( (ln n)^2 )"]
+    B --> C["GRH Bound: B = min(n - 1, floor((ln n)^2)) (n >= 3000; 미만은 Bach)"]
     C --> D["다음 Prime Base a <= B 선택"]
     D --> E{"a가 n을 나누는가? (n mod a == 0)"}
     E -- "Yes (단, a < n)" --> Z["결과: Composite Number (확정)"]
@@ -114,9 +114,9 @@ $$
 
 Generalized Riemann Hypothesis (GRH)는 모든 Dirichlet $L$-function의 비자명한 영점($L(s, \chi) = 0$)이 복소평면의 직선 $\mathrm{Re}(s) = \frac{1}{2}$ 위에만 놓여 있다는 명제입니다. 이것이 참이면 Prime Number들의 분포가 극도로 규칙적이 되며, 다음과 같은 강력한 상한(Bound)이 성립합니다.
 
-* **Bach's Bound (1990)**: $a \le \lfloor 2(\ln n)^2 \rfloor$ 범위의 **모든 정수**를 검사하면 충분합니다.
+* **Bach's Bound (1990)**: 상한 $B = \lfloor 2(\ln n)^2 \rfloor$을 제시했습니다. 앞서 본 진부분군(Proper Subgroup)은 곱셈에 닫혀 있으므로 모든 정수를 다 넣어볼 필요 없이 $\ell \le B$ 범위의 **Prime Number만** 검사해도 수학적으로 완전히 동치입니다(단, 비교 실험을 위해 모든 정수를 검사하는 고전 방식과 소수만 검사하는 방식을 함께 측정했습니다).
 
-* **Lamzouri–Li–Soundararajan (LLS, 2015)**: $n \ge 3000$에 대해 $a \le \lfloor (\ln n)^2 \rfloor$ 범위의 **Prime Number만** 검사해도 충분합니다!
+* **Lamzouri–Li–Soundararajan (LLS, 2015)**: $n \ge 3000$에 대해 상한의 상수 인자를 절반으로 줄여, $\ell \le \lfloor (\ln n)^2 \rfloor$ 범위의 **Prime Number만** 검사해도 충분함을 증명했습니다!
 
 ### 3.3 Calculus II 적분으로 계산하는 Base의 개수: Prime Number Theorem (PNT)
 
@@ -154,17 +154,17 @@ $$
 T(n) = O\left(\frac{(\ln n)^2}{\ln\ln n} \cdot \ln n \cdot (\ln n)^2\right) = O\left(\frac{(\ln n)^5}{\ln\ln n}\right)
 $$
 
-**2. 초고속 FFT 곱셈 (Schönhage–Strassen / Harvey–van der Hoeven)**: $M(b) = O(b \ln b)$이면,
+**2. 이론적 최적 FFT 곱셈 (Harvey–van der Hoeven, 2021)**: $M(b) = O(b \ln b)$이면,
 
 $$
 T(n) = O\left(\frac{(\ln n)^2}{\ln\ln n} \cdot \ln n \cdot (\ln n \cdot \ln\ln n)\right) = O\big((\ln n)^4\big)
 $$
 
-놀랍게도 $\pi(B)$의 분모에 있던 $\ln\ln n$과 FFT 곱셈의 $\ln\ln n$이 정확히 약분되면서 깔끔한 $O((\ln n)^4)$가 탄생합니다!
+놀랍게도 $\pi(B)$의 분모에 있던 $\ln\ln n$과 Harvey–van der Hoeven 곱셈의 $\ln b = \Theta(\ln\ln n)$이 정확히 약분되면서 깔끔한 $O((\ln n)^4)$가 탄생합니다! *(참고: 고전적인 Schönhage–Strassen(1971) FFT 곱셈은 $M(b) = O(b \ln b \ln\ln b)$이므로 약분 후에도 아주 느리게 자라는 $\ln\ln\ln n$ 인자가 남아 $O((\ln n)^4 \ln\ln\ln n)$이 됩니다.)*
 
 ![그래프 1: 이론적 시간복잡도 성장 비교 및 GRH Bound별 Base 개수](figures/fig1_freshmen.png)
 
-> **그래프 1 해석**: 왼쪽(1A)은 자릿수 $b$가 커질 때 Trial Division($2^{b/2}$)이 얼마나 폭발적으로 치솟는지를 보여줍니다. 오른쪽(1B)은 본 프로젝트의 실측 데이터를 바탕으로 GRH Bound별 Base 개수를 비교한 것입니다. LLS(2015) 정리를 적용하면 Bach의 전체 정수 검사 대비 **1024-bit 기준 약 24배** Base 수가 줄어들지만, 여전히 `41,780개`를 검사해야 하므로 Miller–Rabin($k=40$)보다 **1,045배** 많은 Base를 돌려야 합니다.
+> **그래프 1 해석**: 왼쪽(1A)은 자릿수 $b$가 커질 때 Trial Division($2^{b/2}$)이 얼마나 폭발적으로 치솟는지를 보여줍니다(여기서 AKS 곡선은 Lenstra–Pomerance 개선판의 $\tilde{O}((\ln n)^6)$ 기준이며, 본 프로젝트의 Schoolbook 구현은 환 연산 $O((\ln n)^7)$로 증가). 오른쪽(1B)은 Track 4A 실측 데이터를 바탕으로 GRH Bound별 Base 개수를 비교한 것입니다. LLS(2015) 정리를 적용하면 Bach의 전체 정수 검사 대비 **1024-bit 기준 약 24배** Base 수가 줄어들지만, 여전히 `41,780개`(Track 3 표본은 `41,808개`)를 검사해야 하므로 Miller–Rabin($k=40$)보다 **1,045배** 많은 Base를 돌려야 합니다.
 
 ## 5. 실제 C++ 벤치마크 결과로 확인하는 4가지 반전
 
@@ -186,11 +186,11 @@ $N = 10^8$ 이하의 수들을 수만 번 이상 판별해야 한다면, 기원�
 
 > **그래프 3 해석**:
 >
-> * **Prime Number에서는 참패**: `Miller–GRH`는 `41,808개`의 Base를 모두 통과해야만 소수라고 말할 수 있어 `12.42초`가 걸린 반면, `Miller–Rabin (k=40)`은 **`0.0111초`** 만에 끝나 **1,114배** 차이가 납니다.
+> * **Prime Number에서는 참패**: `Miller–GRH`는 `41,808개`의 Base를 모두 통과해야만 소수라고 말할 수 있어 `12.30초`가 걸린 반면, `Miller–Rabin (k=40)`은 **`0.0121초`** 만에 끝나 **1,018배** 차이가 납니다(GMP 내장 `Baillie–PSW`는 `0.00122초`로 **10,094배** 차이).
 >
-> * **일반 Composite / Carmichael Number에서는 역전 승리**: 합성수는 Base $a = 2$ 하나만 검사해도 거의 즉시 탈락합니다. `Miller–GRH`는 고정된 작은 소수 $2$로 바로 시작하기 때문에, 매번 거대한 1024-bit 랜덤 Base를 뽑는 `Miller–Rabin`보다 오히려 **15\~17% 더 빠릅니다**.
+> * **일반 Composite / Carmichael Number에서는 역전 승리**: 합성수는 Base $a = 2$ 하나만 검사해도 거의 즉시 탈락합니다. `Miller–GRH`는 고정된 작은 소수 $2$로 바로 시작하기 때문에, 매번 거대한 1024-bit 랜덤 Base를 뽑는 `Miller–Rabin`보다 오히려 **15\~20% 더 빠릅니다**(여기에 $p \le 1009$ 소인수 사전 필터 `PreFilter`까지 결합하면 일반 홀수 합성수 지연이 `0.236 ms → 0.030 ms`로 줄어 GMP `Baillie–PSW`와 완전히 동등해집니다).
 >
-> * **Arnault Pseudoprime 함정**: 앞선 10개의 작은 소수 Base $\{2, 3, 5, \dots, 29\}$를 모두 속이도록 특수 제작된 적대적 합성수 앞에서는, 순차적으로 검사하는 `Miller–GRH`가 10번 넘게 속아 넘어가며 `Miller–Rabin`보다 **9.1배 느려집니다**.
+> * **Arnault Pseudoprime 함정**: 앞선 10개의 작은 소수 Base $\{2, 3, 5, \dots, 29\}$를 모두 속이도록 특수 제작된 적대적 합성수 앞에서는, 순차적으로 검사하는 `Miller–GRH`가 10번 넘게 속아 넘어가며 `Miller–Rabin`보다 **8.9배 느려집니다**.
 
 ### 반전 3: Linear Algebra의 OLS와 Calculus의 극한으로 검증한 "$O((\ln n)^4)$의 진실"
 
@@ -208,49 +208,42 @@ $$
 
 ![그래프 4: O((ln n)^4) 스케일링 OLS 검증 및 정규화 곡선](figures/fig4_freshmen.png)
 
-> **그래프 4 해석**: 오른쪽(4B)의 빨간색 곡선 $T(n) / (\ln n)^4$를 보세요! 평평해지기는커녕 256-bit에서 1536-bit로 갈수록 **2.09배나 가파르게 상승**하고 있습니다(추정치 기준 16,384-bit에서는 6.3배 상승). 반면 파란색 곡선 $T(n) / ((\ln n)^5 / \ln\ln n)$은 계속 하락합니다.
+> **그래프 4 해석**: 오른쪽(4B)의 빨간색 곡선 $T(n) / (\ln n)^4$를 보세요! 평평해지기는커녕 256-bit에서 1536-bit로 갈수록 **2.10배나 가파르게 상승**하고 있습니다(추정치 기준 16,384-bit에서는 6.4배 상승). 반면 파란색 곡선 $T(n) / ((\ln n)^5 / \ln\ln n)$은 계속 하락합니다.
 >
 > **이유는 명확합니다.** 4장에서 보았듯 순수 $O((\ln n)^4)$가 나오려면 곱셈 비용 $M(b)$가 **FFT 곱셈** $O(b \ln b)$ 영역에 진입해야 합니다. 하지만 GMP 라이브러리는 $128\text{–}1536\text{-bit}$ 구간에서 **Karatsuba / Toom-Cook** 곱셈($M(b) \approx b^{1.4 \sim 1.6}$)을 사용하며, FFT 곱셈은 보통 수만 bit 이상에서야 켜지기 때문입니다.
 
-### 반전 4: Deterministic 알고리즘끼리만 붙으면? — Trial Division & AKS 압도 (Track 5)
+### 반전 4: Deterministic 알고리즘끼리만 붙으면? — AKS 압도와 APR-CL과의 교차 (Track 5)
 
-앞선 반전 2에서는 확률론적 `Miller–Rabin`에 비해 `Miller–GRH`가 1,114배 느렸습니다. 그렇다면 **"확률적 오류를 전혀 허용하지 않는 Deterministic 알고리즘끼리만"** 공정하게 대결하면 어떨까요? Track 5에서는 `24-bit`부터 `128-bit`까지 4가지 결정론적 알고리즘을 정면 비교했습니다.
+앞선 반전 2에서는 확률론적 `Miller–Rabin`에 비해 `Miller–GRH`가 1,000배 이상 느렸습니다. 그렇다면 **"확률적 오류를 전혀 허용하지 않는 Deterministic 알고리즘끼리만"** 공정하게 대결하면 어떨까요? Track 5에서는 `24-bit`부터 `1024-bit`까지 5가지 결정론적 알고리즘(현대 실용 무조건 증명기 **`APR-CL`** 포함!)을 정면 비교했습니다.
 
-| 자릿수 (Bits) | `MR_Sinclair7` (고정 7 Base) | `Miller–GRH (LLS)` | `Trial Division` ($O(\sqrt{n})$) | `AKS` (Unconditional Poly-Time) | `Miller–GRH` 우위 (`vs TrialDiv` / `vs AKS`) | 
-| ----- | ----- | ----- | ----- | ----- | ----- | 
-| **24-bit** | `0.00041 ms` | **`0.00347 ms`** | `0.00173 ms` | `10.83초` *(실측)* | `0.50×` (TD 우위) / **`312만 배`** | 
-| **32-bit** | `0.00052 ms` | **`0.00679 ms`** | `0.02401 ms` | `88.52초` *(실측)* | **`3.54×`** / **`1,300만 배`** | 
-| **48-bit** | `0.00084 ms` | **`0.02364 ms`** | `7.102 ms` | `33.0분` *(투영)* | **`300.5×`** / **`8,370만 배`** | 
-| **64-bit** | `0.00113 ms` | **`0.05144 ms`** | `1.70초` *(투영)* | `4.80시간` *(투영)* | **`33,032×`** / **`3.36억 배`** | 
-| **96-bit** | 사용 불가 ($>2^{64}$) | **`0.823 ms`** | 사실상 불가 | `5.12일` *(투영)* | N/A / **`5.38억 배`** | 
-| **128-bit** | 사용 불가 ($>2^{64}$) | **`2.224 ms`** | 사실상 불가 | `48.12일` *(투영)* | N/A / **`18.7억 배`** | 
+| 자릿수 (Bits) | `MR_Sinclair7` (고정 7 Base) | `Miller–GRH (LLS)` | `APR-CL` (무조건적 Jacobi Sum) | `Trial Division` ($O(\sqrt{n})$) | `AKS` (무조건적 다항식 링) | 핵심 비교 (`Miller–GRH` 기준) |
+| ----- | ----- | ----- | ----- | ----- | ----- | ----- |
+| **24-bit** | `0.00041 ms` | **`0.00339 ms`** | `0.0215 ms` | `0.00165 ms` | `11.56초` *(실측)* | `APR-CL`보다 `6.3×` 빠름 / `AKS` 대비 **`341만 배`** |
+| **32-bit** | `0.00052 ms` | **`0.00678 ms`** | `0.0419 ms` | `0.02402 ms` | `98.24초` *(실측)* | `TD` 대비 **`3.5×`** / `AKS` 대비 **`1,450만 배`** |
+| **64-bit** | `0.00113 ms` | **`0.05128 ms`** | `0.2985 ms` | `1.69초` *(투영)* | `4.79시간` *(투영)* | `TD` 대비 **`32,886×`** / `APR-CL`보다 **`5.8×` 빠름** |
+| **96-bit** | 사용 불가 ($>2^{64}$) | **`0.814 ms`** | `0.893 ms` | 사실상 불가 | `5.13일` *(투영)* | `APR-CL`보다 **`1.10×` 빠름** / `AKS` 대비 **`5.45억 배`** |
+| **128-bit** | 사용 불가 ($>2^{64}$) | `2.211 ms` | **`1.786 ms`** | 사실상 불가 | `48.09일` *(투영)* | **`APR-CL`이 `1.24×` 역전!** / `AKS` 대비 **`18.8억 배`** |
+| **512-bit** | 사용 불가 | `550.4 ms` | **`107.8 ms`** | 불가 | 불가 | **`APR-CL`이 `5.11×` 빠름** (GRH 가정 불필요) |
+| **1024-bit** | 사용 불가 | `12.13초` | **`1.50초`** | 불가 | 불가 | **`APR-CL`이 `8.07×` 빠름** (GRH 가정 불필요) |
 
-![그래프 5: Deterministic 소수 판별 알고리즘 정면 비교 (24–128 bit)](figures/fig5_freshmen.png)
+![그래프 5: Deterministic 소수 판별 알고리즘 정면 비교](figures/fig5_freshmen.png)
 
-> **그래프 5 해석**: 왼쪽(5A)은 4가지 Deterministic 알고리즘의 실행 시간(ms, 로그 스케일)을 보여줍니다. 빨간색 `Trial Division`이 26-bit 부근에서 파란색 `Miller–GRH`를 추월당하며 수직에 가깝게 치솟고, 초록색 `MR_Sinclair7`은 $2^{64}$ 벽에서 종료됩니다. 오른쪽(5B)의 막대그래프는 `Miller–GRH`가 `Trial Division` 대비 최대 **3.3만 배(64-bit)**, `AKS` 대비 최대 **18.7억 배(128-bit)** 빠름을 한눈에 보여줍니다.
+> **그래프 5 및 실측 해석**: `Trial Division`은 26~27-bit 부근에서 `Miller–GRH`에 추월당한 뒤 수직으로 치솟고, `MR_Sinclair7`은 $2^{64}$ 벽에서 종료됩니다. 그리고 `약 106-bit` 부근에서 대수적 정수론 기반의 **`APR-CL`이 `Miller–GRH`를 추월**하는 극적인 교차가 일어납니다.
 
-* **구간별 승자의 교체**: `24-bit`처럼 아주 작은 수에서는 단순 나눗셈인 `Trial Division`이 2배 빠르지만, 자릿수가 `8-bit` 늘 때마다 실행 시간이 정확히 `16배`씩 폭증하여 `32-bit`부터 `Miller–GRH`가 역전하고 `64-bit`에서는 **33,032배** 격차로 벌어집니다.
+* **유명한 AKS 알고리즘과의 압도적 격차**: 2002년 "소수 판별은 무조건적 Polynomial Time으로 풀린다($\mathbf{PRIMES \in P}$)"를 최초로 증명한 **AKS Algorithm**은 다항식 링(Polynomial Ring) 연산의 상수와 차수가 너무 커서(환 연산 횟수 기준 $O((\ln n)^7)$, 다배장 전환 포함 실측 지수 $\alpha_{\text{AKS}} \approx 7.64$), `128-bit` 소수 하나를 판별하는 데 무려 **48.1일**이 걸립니다. 반면 `Miller–GRH`는 **`2.21 ms`** 만에 끝내 **18.8억 배** 빠릅니다.
 
-* **64-bit의 특수 왕자 `MR_Sinclair7`**: 64-bit 이하에서는 컴퓨터 전수 검증으로 찾아낸 단 7개의 Base만 쓰는 `MR_Sinclair7`이 가장 빠르지만(8.5\~45.7배 우위), $2^{64}$를 넘는 순간 결정론적 보장이 사라집니다.
-
-* **유명한 AKS 알고리즘과의 압도적 격차**: 2002년 "소수 판별은 무조건적 Polynomial Time으로 풀린다($\mathbf{PRIMES \in P}$)"를 최초로 증명해 전 세계를 놀라게 한 **AKS Algorithm**은 다항식 링(Polynomial Ring) 연산의 숨겨진 상수가 너무 커서(Schoolbook 기준 $O((\ln n)^7)$, 실측 지수 $\alpha_{\text{AKS}} \approx 7.51$), `128-bit` 소수 하나를 판별하는 데 무려 **48.1일**이 걸립니다. 반면 `Miller–GRH`는 같은 수를 단 **`2.22 ms`** 만에 끝내 **18.7억 배** 빠릅니다.
-
-> [!NOTE]
-> **더 큰 세계: 현대 Unconditional Prover (`APR-CL`과 `ECPP`)**
->
-> 실제 수학 소프트웨어(`PARI/GP`, `FLINT`, `Primo` 등)에서는 100자리 이상의 소수를 무조건적으로 증명할 때 `AKS` 대신 **APR-CL** (Cyclotomic Field 연산)이나 **ECPP** (Elliptic Curve 기반 Primality Certificate 생성)를 사용합니다. 이들은 `Miller–GRH`보다도 훨씬 빠르지만, 고급 대수적 정수론과 수천 줄 이상의 복잡한 코드가 필요합니다. 결국 `Miller–GRH`의 진짜 매력은 "단 수십 줄의 Modular Exponentiation만으로 100% Deterministic Polynomial Time을 구현할 수 있는 극단적 단순성"에 있습니다.
+* **현대 실용 무조건적 증명기 `APR-CL`과의 정면 승부**: Cyclotomic Field(원분체)의 Jacobi Sum을 이용하는 **`APR-CL`**(`mpz_aprcl`, 약 2,800줄의 C 코드 + 300 KiB 사전 테이블)은 초기 세팅 비용 때문에 `96-bit` 이하에서는 `Miller–GRH`보다 느리지만, **`약 106-bit`를 넘어서면 GRH 가정 없이도 `Miller–GRH`를 역전**하여 `1024-bit`에서는 **`1.50초` vs. `12.13초`(`8.07배` 우위)**로 크게 앞섭니다(수천 비트 이상에서는 타원곡선 기반 **ECPP**가 인증서까지 출력하며 활약합니다). 결국 `Miller–GRH`의 진짜 위치는 "세계 최고속 증명기"가 아니라, **"단 수십 줄의 초등적 Modular Exponentiation만으로 구현 가능한 결정론적 Polynomial Time의 가장 단순한 기준점"**에 있습니다.
 
 ## 6. 한눈에 보는 요약 및 신입생을 위한 다음 학습 로드맵
 
-| 항목 | Probabilistic Miller–Rabin ($k=40$) | Deterministic Miller–GRH (LLS, 2015) | 
-| ----- | ----- | ----- | 
-| **수학적 보장** | 오류 확률 $< 4^{-40} \approx 10^{-24}$ | **GRH가 참이면 오류 0% (Deterministic)** | 
-| **이론적 시간복잡도** | $O(k (\ln n)^3)$ (Schoolbook) / $\tilde{O}(k (\ln n)^2)$ (FFT) | $O((\ln n)^5 / \ln\ln n)$ (Schoolbook) / $O((\ln n)^4)$ **(FFT)** | 
-| **Deterministic 경쟁력 (128-bit)** | (확률론적 알고리즘) | **`2.22 ms`** (`AKS` 48.1일 대비 **18.7억 배** 고속) | 
-| **1024-bit Prime 판별** | **0.0111초** (40 bases) *(참고: GMP Baillie–PSW `0.00115초`)* | **12.42초** (41,808 bases, 1,114배 느림) | 
-| **1024-bit 일반 합성수** | 0.286 ms | **0.239 ms** (16% 빠름, $a=2$ 조기 탈출) | 
-| **4096-bit Prime (추정)** | **0.55초** | **약 2시간** (7,171초) | 
-| **실무적 의의** | RSA/TLS 등 현대 암호학의 절대 표준 | 단순 구현 Deterministic 영역의 압도적 승자이자 GRH의 실증적 이정표 | 
+| 항목 | Probabilistic Miller–Rabin ($k=40$) | Deterministic Miller–GRH (LLS, 2015) | Unconditional APR-CL (`mpz_aprcl`) |
+| ----- | ----- | ----- | ----- |
+| **수학적 보장** | 오류 확률 $< 4^{-40} \approx 10^{-24}$ | **GRH가 참이면 오류 0% (Conditional)** | **가정 없이 오류 0% (Unconditional)** |
+| **이론적 시간복잡도** | $O(k (\ln n)^3)$ / $\tilde{O}(k (\ln n)^2)$ | $O((\ln n)^5 / \ln\ln n)$ / $O((\ln n)^4)$ **(FFT)** | $(\ln n)^{O(\ln\ln\ln n)}$ (준-다항 시간) |
+| **128-bit Prime 판별** | `0.086 ms` *(BPSW `0.014 ms`)* | `2.21 ms` (`AKS` 48.1일 대비 **18.8억 배**) | **`1.79 ms`** (`약 106-bit`부터 `Miller-GRH` 역전) |
+| **1024-bit Prime 판별** | **`12.1 ms`** *(BPSW **`1.22 ms`**)* | `12.30초` (Track 3, 41,808 bases) / `12.13초` (Track 5) | **`1.50초`** (`Miller-GRH`보다 **8.07배 고속**) |
+| **1024-bit 일반 합성수** | `0.279 ms` | `0.236 ms` (**`PreFilter` 적용 시 `0.030 ms`**) | Track 5 미측정 (짝수·{2,3,7,11} 판별 후 첫 Jacobi-sum / 이차잉여 판정에서 기각; 별도 홀수 소인수 사전 필터 미내장) |
+| **구현 복잡도 및 의의** | 암호학 실무의 절대 표준 (`~30줄`) | **극단적 단순성(`~50줄`)의 결정론적 기준점** | 대수적 정수론 + `~2,800줄` C 코드 및 테이블 | 
 
 > [!IMPORTANT]
 > **이 프로젝트가 주는 가장 큰 교훈**

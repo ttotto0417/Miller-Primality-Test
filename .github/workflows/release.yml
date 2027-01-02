@@ -83,16 +83,20 @@ jobs:
         run: |
           STAGE="miller-primality-bench-windows-x86_64"
           rm -rf "$STAGE"
-          mkdir -p "$STAGE/scripts"
+          mkdir -p "$STAGE/scripts" "$STAGE/third_party"
 
-          cp build/benchmark.exe "$STAGE/benchmark.exe"
-          ldd build/benchmark.exe
-          for dll in $(ldd build/benchmark.exe | awk 'tolower($3) ~ /^\/ucrt64\/bin\/.*\.dll$/ {print $3}'); do
+          cp build/benchmark.exe build/libmpz_aprcl.dll "$STAGE/"
+          ldd build/benchmark.exe build/libmpz_aprcl.dll
+          for dll in $(ldd build/benchmark.exe build/libmpz_aprcl.dll | awk 'tolower($3) ~ /^\/ucrt64\/bin\/.*\.dll$/ {print $3}' | sort -u); do
             cp -Lv "$dll" "$STAGE/"
           done
           test -f "$STAGE/libgmp-10.dll"
+          test -f "$STAGE/libmpz_aprcl.dll"
 
           cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp -r third_party/mpz_aprcl "$STAGE/third_party/"
+          mkdir -p "$STAGE/licenses"
+          cp licenses/COPYING licenses/COPYING.LESSER "$STAGE/licenses/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
           printf '%s\r\n' '@echo off' 'cd /d "%~dp0"' '.\benchmark.exe --quick' 'pause' > "$STAGE/run_quick.bat"
 
@@ -127,10 +131,11 @@ jobs:
         run: |
           STAGE="miller-primality-bench-linux-x86_64"
           rm -rf "$STAGE" "${STAGE}.tar.gz" verify_linux
-          mkdir -p "$STAGE/scripts"
+          mkdir -p "$STAGE/scripts" "$STAGE/third_party"
 
           cp build/benchmark "$STAGE/benchmark"
-          chmod +x "$STAGE/benchmark"
+          cp build/libmpz_aprcl.so "$STAGE/libmpz_aprcl.so"
+          chmod +x "$STAGE/benchmark" "$STAGE/libmpz_aprcl.so"
 
           GMP_SO=$(ldd build/benchmark | awk '/libgmp\.so\.10/ {print $3}')
           [ -n "$GMP_SO" ] && [ -f "$GMP_SO" ]
@@ -143,9 +148,13 @@ jobs:
             patchelf --set-rpath '$ORIGIN' "$STAGE/$GMPXX_NAME"
           fi
 
+          patchelf --set-rpath '$ORIGIN' "$STAGE/libmpz_aprcl.so"
           patchelf --set-rpath '$ORIGIN' "$STAGE/benchmark"
 
           cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp -r third_party/mpz_aprcl "$STAGE/third_party/"
+          mkdir -p "$STAGE/licenses"
+          cp licenses/COPYING licenses/COPYING.LESSER "$STAGE/licenses/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
           printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd "$(dirname "$0")"' './benchmark --quick' > "$STAGE/run_quick.sh"
           chmod +x "$STAGE/run_quick.sh"
@@ -156,6 +165,7 @@ jobs:
           tar -xzf "${STAGE}.tar.gz" -C verify_linux
           ldd "verify_linux/$STAGE/benchmark"
           ldd "verify_linux/$STAGE/benchmark" | grep -F "verify_linux/$STAGE/libgmp.so.10"
+          ldd "verify_linux/$STAGE/benchmark" | grep -F "verify_linux/$STAGE/libmpz_aprcl.so"
           (cd "verify_linux/$STAGE" && ./benchmark --track=1 --quick)
 
       - name: Package & verify macOS bundle
@@ -164,15 +174,26 @@ jobs:
         run: |
           STAGE="miller-primality-bench-macos-arm64"
           rm -rf "$STAGE" "${STAGE}.tar.gz" verify_macos
-          mkdir -p "$STAGE/scripts"
+          mkdir -p "$STAGE/scripts" "$STAGE/third_party"
 
           cp build/benchmark "$STAGE/benchmark"
-          chmod u+w,+x "$STAGE/benchmark"
+          cp build/libmpz_aprcl.dylib "$STAGE/libmpz_aprcl.dylib"
+          chmod u+w,+x "$STAGE/benchmark" "$STAGE/libmpz_aprcl.dylib"
 
           GMP_PREFIX="$(brew --prefix gmp)"
           cp -Lv "$GMP_PREFIX/lib/libgmp.10.dylib" "$STAGE/libgmp.10.dylib"
           chmod u+w "$STAGE/libgmp.10.dylib"
           install_name_tool -id "@executable_path/libgmp.10.dylib" "$STAGE/libgmp.10.dylib"
+
+          install_name_tool -id "@executable_path/libmpz_aprcl.dylib" "$STAGE/libmpz_aprcl.dylib"
+          GMP_IN_APRCL=$(otool -L "$STAGE/libmpz_aprcl.dylib" | awk '/libgmp\.10\.dylib/ {print $1}')
+          if [ -n "$GMP_IN_APRCL" ]; then
+            install_name_tool -change "$GMP_IN_APRCL" "@executable_path/libgmp.10.dylib" "$STAGE/libmpz_aprcl.dylib"
+          fi
+          APRCL_OLD=$(otool -L "$STAGE/benchmark" | awk '/libmpz_aprcl\.dylib/ {print $1}')
+          if [ -n "$APRCL_OLD" ]; then
+            install_name_tool -change "$APRCL_OLD" "@executable_path/libmpz_aprcl.dylib" "$STAGE/benchmark"
+          fi
 
           GMP_OLD=$(otool -L "$STAGE/benchmark" | awk '/libgmp\.10\.dylib/ {print $1}')
           [ -n "$GMP_OLD" ]
@@ -192,9 +213,13 @@ jobs:
           fi
 
           codesign --force --sign - "$STAGE/libgmp.10.dylib"
+          codesign --force --sign - "$STAGE/libmpz_aprcl.dylib"
           codesign --force --sign - "$STAGE/benchmark"
 
           cp scripts/plot_results.py "$STAGE/scripts/plot_results.py"
+          cp -r third_party/mpz_aprcl "$STAGE/third_party/"
+          mkdir -p "$STAGE/licenses"
+          cp licenses/COPYING licenses/COPYING.LESSER "$STAGE/licenses/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
           printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd "$(dirname "$0")"' './benchmark --quick' > "$STAGE/run_quick.sh"
           chmod +x "$STAGE/run_quick.sh"
@@ -205,11 +230,13 @@ jobs:
           tar -xzf "${STAGE}.tar.gz" -C verify_macos
           otool -L "verify_macos/$STAGE/benchmark"
           otool -L "verify_macos/$STAGE/benchmark" | grep -F "@executable_path/libgmp.10.dylib"
+          otool -L "verify_macos/$STAGE/benchmark" | grep -F "@executable_path/libmpz_aprcl.dylib"
           if otool -L "verify_macos/$STAGE/benchmark" | grep -E '/opt/homebrew|/usr/local'; then
             echo "Error: unbundled Homebrew library path remains in benchmark binary" >&2
             exit 1
           fi
           codesign --verify --verbose "verify_macos/$STAGE/libgmp.10.dylib"
+          codesign --verify --verbose "verify_macos/$STAGE/libmpz_aprcl.dylib"
           codesign --verify --verbose "verify_macos/$STAGE/benchmark"
           (cd "verify_macos/$STAGE" && ./benchmark --track=1 --quick)
 
@@ -297,4 +324,4 @@ jobs:
             ## Integrity & Licensing
 
             - Verify archive checksums against `SHA256SUMS.txt` (`sha256sum -c SHA256SUMS.txt` on Linux, `shasum -a 256 -c SHA256SUMS.txt` on macOS, or `Get-FileHash` on Windows PowerShell).
-            - GMP is dynamically linked as a shared library under **LGPLv3**; see the bundled `THIRD_PARTY_LICENSES.md` for details and official GMP source links.
+            - GMP and `mpz_aprcl` are dynamically linked as shared libraries under **LGPLv3**; see the bundled `THIRD_PARTY_LICENSES.md` (and `third_party/mpz_aprcl/`) for details and official GMP source links.

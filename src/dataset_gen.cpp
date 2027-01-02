@@ -1183,8 +1183,9 @@ generate_arnault_sprps_mpz(unsigned int bits, size_t count,
     // Trim largest bases if the CRT modulus `4 * k2 * k3 * prod(odd q)` would leave
     // insufficient search space for exact bit-width `bits`.
     // Supporting up to 64 distinct Legendre-aligned CRT residue classes expands the
-    // available candidate pool; at 128-bit, trimming retains 6 bases (`{2..13}`
-    // pass SPRP, then rejected at base `17`).
+    // available candidate pool; at 128-bit with `count = 40` (Track 3), trimming
+    // retains 6 bases (`{2..13}` pass SPRP, then rejected at base `17`).
+    // Smaller `count` (e.g., `count = 3` in `test_dataset_gen.cpp`) may retain 7 bases due to the slot threshold.
     uint64_t k2 = 0ULL;
     uint64_t k3 = 0ULL;
     mpz_class u_lo, u_hi;
